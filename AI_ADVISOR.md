@@ -138,10 +138,32 @@ An accompanying Python scraper (`pdfwraping/scrape_to_minio.py`) collects public
 - Unchanged files are skipped by MinIO `ETag`; updated files replace their previous `vector_store` chunks automatically.
 - Folder paths (`agriculture/RICE_WET/`, `weather/`, `flood/`, `marine/`, `health/`) auto-tag `category` and `cropCode`.
 
-### B. Hybrid RAG Option (Local GPU Embeddings + Cloud Gemini Chat)
-By default, both chat (`gemini-2.5-flash`) and embeddings (`text-embedding-004`, 768 dims) run via Google Gemini. For **unlimited PDF indexing (100–10,000+ PDFs) at \$0 cost**, this architecture also supports **Hybrid RAG**:
-- **Local Embeddings:** Run `nomic-embed-text` (same **768 dimensions** as `V9` `vector_store`) on a local GPU (e.g., RTX 4060 via Ollama) for unlimited, zero-rate-limit indexing & vector search.
-- **Cloud Chat LLM:** Send only the top-4 retrieved excerpts + live weather JSON to **Google Gemini 2.5 Flash** for high-quality Khmer/English cited answers.
+### B. Hybrid RAG Architecture: What Is `nomic-embed-text` & How It Compares to Chat LLMs
+
+Our platform uses **Hybrid RAG** — pairing a tiny local **Embedding Model** (`nomic-embed-text`) with a powerful **Chat LLM** (`gemini-2.5-flash` in the cloud, or `qwen3.5:9b` locally via Ollama). They perform **two completely different jobs**:
+
+#### What Is `nomic-embed-text`?
+`nomic-embed-text` is an open-source, high-accuracy **text embedding model** (only **274 MB**, 8,192-token context window) that converts any paragraph or user question into a **768-dimensional numerical vector** (matching `vector(768)` in Flyway `V9`).
+
+- **Semantic Search (Search by Meaning):** Unlike SQL `LIKE`, which only matches exact words, `nomic-embed-text` places sentences with similar meaning close together in vector space (e.g., *"rice paddy inundation"* matches *"flooded rice field"*).
+- **Two-Step Role in Our App:**
+  1. **Ingestion (`KnowledgeIngestionService`):** Splits every uploaded/scraped PDF into chunks → calls Ollama `nomic-embed-text` → stores each chunk's 768-float vector in PostgreSQL `pgvector` with an **HNSW cosine index**.
+  2. **Retrieval (`AiAdvisorService`):** Converts the farmer's question into a 768-float vector (~15 ms on local GPU / ~50 ms on cloud CPU) → queries `pgvector` for the **top 4 most relevant PDF paragraphs** (~10 ms, even across 100,000+ chunks).
+- **Why It Scales to Unlimited PDFs:** Runs locally on your RTX 4060 or on a standard CPU cloud VPS (~400 MB RAM, **no GPU server needed**) at **\$0 cost** and **zero API rate limits**.
+
+#### Comparison: Chat LLM (`Gemini 2.5 Flash` / `Qwen 3.5 9B`) vs. Embedding Model (`nomic-embed-text`)
+
+| Dimension | **Chat LLM (`gemini-2.5-flash` / `qwen3.5:9b`)** | **Embedding Model (`nomic-embed-text`)** |
+| :--- | :--- | :--- |
+| **Role** | **The Brain / Writer** — reasons over data and generates human-readable advice. | **The Librarian / Index** — finds the most relevant PDF pages by semantic meaning. |
+| **Input → Output** | System prompt + live weather JSON + top 4 PDF chunks + question → **Khmer/English answer text** | PDF chunk or user question → **768 numbers (`vector(768)`)** |
+| **Can It Answer Users Directly?** | **Yes** | **No** (produces vectors for `pgvector`, never writes prose) |
+| **Model Size & Hardware** | Large (`qwen3.5:9b` = **6.6 GB** VRAM; `gemini-2.5-flash` = Google Cloud) | Tiny (**274 MB** — fast on local GPU or normal CPU VPS) |
+| **Latency per Request** | ~1–2 seconds (`gemini-2.5-flash`) | ~15 ms (local GPU) / ~50 ms (CPU VPS) |
+| **Cost & Limits** | Cloud API quota per chat turn (only receives 4 short chunks, not whole PDFs) | **\$0 forever**, unlimited PDFs, zero rate limits |
+| **Role in Our Platform** | Default: `gemini-2.5-flash` (`AI_PROVIDER=gemini`); Local/Fine-tuned backup: `qwen3.5:9b` (`AI_PROVIDER=openai_compatible`) | **Always active** for `pgvector` PDF indexing & retrieval (`spring.ai.model.embedding=ollama`) |
+
+> **One-sentence summary:** `nomic-embed-text` **finds** the exact right PDF pages in PostgreSQL `pgvector` in milliseconds, and **Gemini 2.5 Flash** (or Qwen) **reads them alongside live weather data and writes the cited Khmer/English answer** for the farmer.
 
 ---
 

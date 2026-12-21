@@ -35,8 +35,9 @@ flowchart TB
         CACHE[("Caffeine Cache<br/>6h Static + 30m Volatile")]
     end
 
-    DB[("PostgreSQL 17 + pgvector<br/>Flyway V1–V9")]
-    MINIO[("MinIO S3 Storage<br/>PDF Knowledge Docs")]
+    DB[("PostgreSQL 17 + pgvector<br/>Flyway V1–V10")]
+    MINIO[("MinIO S3 Storage<br/>PDF Knowledge Docs (15m Auto-Sync)")]
+    OLL["Ollama (nomic-embed-text)<br/>768d Local/CPU Embeddings"]
 
     subgraph Ext["External APIs"]
         DAEF["DataEF API<br/>Bulk CSV /file + Weather, AQI, UV"]
@@ -60,6 +61,7 @@ flowchart TB
     ANA --> DB
     AI --> DB
     AI --> MINIO
+    AI --> OLL
     BIL --> DB
     AGR --> LOC
     AGR --> WEA

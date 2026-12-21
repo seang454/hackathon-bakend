@@ -17,7 +17,7 @@ Detailed technical specification for all **11 implemented features** under `src/
 | **`analytics/`** | **Yes** — Open-Meteo `/archive` + DB snapshots | No | Reads `weather_snapshots`, `aqi_snapshots`, `uv_snapshots` |
 | **`auth/`** | No | No | `users`, `favorite_locations` |
 | **`admin/`** | No (orchestrates `location/` & `weather/`) | No | Reads all tables, circuit breakers & sync reports |
-| **`ai/`** | **Yes** — Spring AI 2.0 (`ChatClient` + `PgVectorStore` + Gemini / fine-tuned LLM) + MinIO | No | `ai_conversations`, `knowledge_documents`, `vector_store` |
+| **`ai/`** | **Yes** — Spring AI 2.0 Hybrid RAG (Gemini chat + Ollama `nomic-embed-text` embeddings + `PgVectorStore`) + MinIO | **Yes** — 15m MinIO PDF auto-sync (`KnowledgeSyncScheduler`) | `ai_conversations`, `knowledge_documents`, `vector_store` |
 | **`billing/`** | **Yes** — Bakong KHQR (`direct` / Cambodia `proxy` / `mock`) | No | `subscription_plans`, `user_subscriptions`, `payment_transactions` |
 
 ---
@@ -215,10 +215,10 @@ These stay strictly on-topic and reuse the existing 9 feature packages and open 
 
 Add these when turning the platform into a paid SaaS product *(note: Open-Meteo requires a paid commercial plan once monetized)*:
 
-### 10. `ai/` — Enterprise AI Weather & Farming Advisor (Spring AI 2.0)
-* **Purpose:** Khmer/English Dual-RAG AI assistant (e.g., *"Should I spray or irrigate my rice in Battambang tomorrow?"*) grounded in **both** live PostgreSQL weather/soil/flood data **and** uploaded enterprise PDF manuals (`pgvector` + MinIO), with strict on-topic guardrails and dynamic LLM switching (`AI_PROVIDER=gemini | openai_compatible`). See [AI_ADVISOR.md](AI_ADVISOR.md) for full details.
-* **Internal Components:** `AiProperties`, `MinioProperties`, `GeminiClient` (Spring AI `ChatClient` + OpenAI-compatible switch), `MinioStorageService`, `KnowledgeIngestionService` (`PagePdfDocumentReader` → `TokenTextSplitter` → `PgVectorStore`), `AiConversation`, `KnowledgeDocument`, `AiAdvisorService`, `AiAdvisorController`, `KnowledgeDocumentController`.
-* **API Endpoints:** `POST /api/v1/ai/ask`, `GET /api/v1/ai/history`, `POST /api/v1/ai/documents` (`ROLE_ADMIN`), `GET /api/v1/ai/documents` (`ROLE_ADMIN`), `DELETE /api/v1/ai/documents/{id}` (`ROLE_ADMIN`).
+### 10. `ai/` — Enterprise AI Weather & Farming Advisor (Spring AI 2.0 Hybrid RAG)
+* **Purpose:** Khmer/English Dual-RAG AI assistant grounded in **both** live PostgreSQL weather/soil/flood data **and** unlimited enterprise PDF manuals (`MinIO` → `Ollama nomic-embed-text` 768d embeddings → `PostgreSQL pgvector`), with strict on-topic guardrails, 15-minute MinIO auto-sync for Python scrapers, and dynamic LLM switching (`AI_PROVIDER=gemini | openai_compatible`). See [AI_ADVISOR.md](AI_ADVISOR.md) for full details.
+* **Internal Components:** `AiProperties`, `MinioProperties`, `GeminiClient` (Spring AI `ChatClient` + OpenAI-compatible switch), `MinioStorageService`, `KnowledgeIngestionService` (`PagePdfDocumentReader` → `TokenTextSplitter` → `PgVectorStore`), `KnowledgeSyncScheduler` (15m ETag sync), `AiConversation`, `KnowledgeDocument`, `AiAdvisorService`, `AiAdvisorController`, `KnowledgeDocumentController`.
+* **API Endpoints:** `POST /api/v1/ai/ask`, `GET /api/v1/ai/history`, `POST /api/v1/ai/documents` (`ROLE_ADMIN`), `POST /api/v1/ai/documents/sync-minio` (`ROLE_ADMIN`), `GET /api/v1/ai/documents` (`ROLE_ADMIN`), `DELETE /api/v1/ai/documents/{id}` (`ROLE_ADMIN`).
 
 ### 11. `billing/` — Subscriptions & Bakong KHQR Payments
 * **Purpose:** Monetizes the platform with **Free**, **Pro / Farm**, and **Business / Agribusiness** tiers using **Bakong KHQR** (supporting dynamic `direct` and Cambodia `proxy` mode).
@@ -245,4 +245,4 @@ Add these when turning the platform into a paid SaaS product *(note: Open-Meteo 
 3. **Step 3 — Interactive Maps & Admin Controls (`map/`, `admin/`):** ✅ Complete (DataEF GeoJSON borders + live overlays + `/api/v1/admin/*`).
 4. **Step 4 — Agriculture & Farming Advisories (`agriculture/`):** ✅ Complete (`V3`, 6 seeded Cambodian crops, `Asia/Phnom_Penh` hour-aligned irrigation, spray & solar drying windows).
 5. **Step 5 — Alerts, Telegram/Email Notifications & Analytics (`alerts/`, `notification/`, `analytics/`):** ✅ Complete (`V4`, `V8`, 3h cooldowns, Mekong/Tonle Sap flood risk, Telegram + SMTP Email, leaderboards & climate archive).
-6. **Step 6 — Enterprise Spring AI 2.0, Auth & Bakong KHQR Billing (`ai/`, `auth/`, `billing/`):** ✅ Complete (`V5`–`V9`, Spring AI 2.0 `ChatClient` + `pgvector` + MinIO PDF Knowledge Base + strict domain guardrails + `AI_PROVIDER` dynamic switch, HS256 JWT + plan-limited favorites, Bakong KHQR direct/proxy/mock/test modes, `pgvector/pgvector:pg17` Testcontainers suite passing).
+6. **Step 6 — Enterprise Spring AI 2.0 Hybrid RAG, Auth & Bakong KHQR Billing (`ai/`, `auth/`, `billing/`):** ✅ Complete (`V5`–`V10`, Spring AI 2.0 Gemini `ChatClient` + Ollama `nomic-embed-text` + `pgvector` + MinIO 15m auto-sync PDF Knowledge Base + strict domain guardrails + `AI_PROVIDER` dynamic switch, HS256 JWT + plan-limited favorites, Bakong KHQR direct/proxy/mock/test modes, `pgvector/pgvector:pg17` Testcontainers suite passing).
