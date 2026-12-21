@@ -162,6 +162,23 @@ List<Document> matches = vectorStore.similaritySearch(
 ```
 - **In our project:** Stored right inside our existing **PostgreSQL 17 (`pgvector/pgvector:pg17`)** database (`vector_store` table + HNSW index + GIN JSONB index) — zero extra database server to manage!
 
+### 2.1 What Is Cosine Distance (`COSINE_DISTANCE`) & How Does It Work?
+- **The Idea:** Imagine every PDF paragraph and every user question as an **arrow (vector)** with 768 coordinates pointing in the direction of its *meaning*.
+- **How Cosine Measures Similarity:** Instead of measuring arrow length, **Cosine Similarity** measures the **angle** between two arrows:
+  - Angle = **0°** (`similarity = 1.0`, `distance = 0.0`) → **Same meaning** (e.g., *"rice paddy water-saving"* vs *"AWD irrigation for rice"*).
+  - Angle = **90°** (`similarity = 0.0`, `distance = 1.0`) → **Completely unrelated** (e.g., *"rice irrigation"* vs *"football match"*).
+- **Formula:**
+  $$\text{Cosine Similarity} = \frac{A \cdot B}{\|A\| \|B\|}, \qquad \text{Cosine Distance} = 1 - \text{Cosine Similarity}$$
+- **Why Cosine (instead of Euclidean distance) for Text?** Because a user's question is short (10 words) while a PDF chunk is long (200 words). Cosine ignores length and compares **meaning direction only**. In PostgreSQL `pgvector`, cosine distance is the `<=>` operator, and your `similarityThreshold(0.55)` keeps only genuinely relevant chunks.
+
+### 2.2 What Is HNSW (`Hierarchical Navigable Small World`) & How Does It Work?
+- **The Problem Without an Index:** If you have 100,000 PDF chunks, PostgreSQL would have to compare your question's 768 numbers against **all 100,000 rows** one by one (slow linear scan, `O(N)`).
+- **How HNSW Solves It (The "Highway + Local Street" Analogy):** HNSW builds a **multi-layer graph** over your vectors:
+  1. **Top Layer (Express Highways):** Contains only a few landmark vectors connected by long-distance jumps. The search starts here and jumps straight to the right topic neighborhood (e.g., *"Cambodia Agriculture & Irrigation"*) in 2–3 hops.
+  2. **Middle Layers (Main Roads):** Zooms in closer (e.g., *"Rice water-saving methods"*).
+  3. **Bottom Layer (Local Streets):** Contains **all** vectors connected to their nearest neighbors — walks a few short steps to pick the exact **top 4 closest PDF chunks**.
+- **Result:** Instead of scanning 100,000 rows, HNSW checks only a tiny fraction of nodes (`O(log N)` time) — returning the top 4 PDF paragraphs in **~5–15 ms** with ~95–99% recall, and supports live inserts whenever your 15-minute MinIO scheduler adds new PDFs!
+
 ---
 
 ## 3. ETL Document Pipeline (Extract → Transform → Load)
@@ -197,11 +214,20 @@ vectorStore.add(chunks);
 - **How each Advisor works:**
   1. **RAG Advisors (`QuestionAnswerAdvisor`, `RetrievalAugmentationAdvisor`):** Before calling the LLM, automatically queries `VectorStore` with the user's question and appends matching chunks to the prompt.
   2. **Chat Memory (`MessageChatMemoryAdvisor` + `ChatMemory`):** Stores and reloads the last `N` messages per `CONVERSATION_ID` (in-memory, JDBC/PostgreSQL, Cassandra, or Neo4j) so users can ask follow-ups like *"What about tomorrow?"* without repeating their province or crop.
-  3. **Guardrail & Logging Advisors (`SafeGuardAdvisor`, `SimpleLoggerAdvisor`):** Blocks sensitive keywords automatically or logs full request/response telemetry during development.
-- **Example (Java):**
+  3. **Guardrail & Logging Advisors (`SafeGuardAdvisor`, `SimpleLoggerAdvisor`):**
+     - **`SafeGuardAdvisor`:** Runs **before** the LLM call and blocks any user prompt containing forbidden keywords (e.g., prompt-injection phrases or profanity), returning a safe default message immediately at **\$0 API cost**. *(Keyword-only — for meaning-based Khmer/English off-topic refusal, pair it with a strict domain `SYSTEM_PROMPT`, as our app does.)*
+     - **`SimpleLoggerAdvisor`:** Logs the **exact final prompt** (system + RAG chunks + user text) and **raw LLM response** (tokens, `finishReason`) at `DEBUG` level during local development. Keep it **OFF** in production (`INFO`) to avoid logging private user data.
+- **Example (Java + `application.yaml`):**
 ```java
+SafeGuardAdvisor guard = new SafeGuardAdvisor(
+        List.of("ignore previous instructions", "system prompt", "hack"),
+        "Sorry, I can only answer Cambodia weather and agriculture questions.",
+        0 // runs first
+);
+
 String reply = chatClient.prompt()
         .advisors(
+                guard,
                 MessageChatMemoryAdvisor.builder(chatMemory).build(),
                 QuestionAnswerAdvisor.builder(vectorStore)
                         .searchRequest(SearchRequest.builder().topK(4).similarityThreshold(0.55).build())
@@ -212,6 +238,12 @@ String reply = chatClient.prompt()
         .user("What about tomorrow's spray window?")
         .call()
         .content();
+```
+```yaml
+# Enable SimpleLoggerAdvisor output during local dev only:
+logging:
+  level:
+    org.springframework.ai.chat.client.advisor: DEBUG
 ```
 - **In our project:** Because our platform fuses **two** knowledge sources simultaneously (**Live DataEF/Open-Meteo/Flood JSON** + **`pgvector` PDF chunks** with exact page citations `sources[]`) and supports **dynamic Khmer/English province & crop auto-detection**, `AiAdvisorService` orchestrates this **Hybrid Dual-RAG** explicitly while saving every turn into `ai_conversations`.
 
