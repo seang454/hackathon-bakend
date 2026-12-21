@@ -142,14 +142,15 @@ An accompanying Python scraper (`pdfwraping/scrape_to_minio.py`) collects public
 
 Our platform uses **Hybrid RAG** — pairing a tiny local **Embedding Model** (`nomic-embed-text`) with a powerful **Chat LLM** (`gemini-2.5-flash` in the cloud, or `qwen3.5:9b` locally via Ollama). They perform **two completely different jobs**:
 
-#### What Is `nomic-embed-text`?
+#### What `nomic-embed-text` Does in This App
 `nomic-embed-text` is an open-source, high-accuracy **text embedding model** (only **274 MB**, 8,192-token context window) that converts any paragraph or user question into a **768-dimensional numerical vector** (matching `vector(768)` in Flyway `V9`).
 
-- **Semantic Search (Search by Meaning):** Unlike SQL `LIKE`, which only matches exact words, `nomic-embed-text` places sentences with similar meaning close together in vector space (e.g., *"rice paddy inundation"* matches *"flooded rice field"*).
-- **Two-Step Role in Our App:**
-  1. **Ingestion (`KnowledgeIngestionService`):** Splits every uploaded/scraped PDF into chunks → calls Ollama `nomic-embed-text` → stores each chunk's 768-float vector in PostgreSQL `pgvector` with an **HNSW cosine index**.
-  2. **Retrieval (`AiAdvisorService`):** Converts the farmer's question into a 768-float vector (~15 ms on local GPU / ~50 ms on cloud CPU) → queries `pgvector` for the **top 4 most relevant PDF paragraphs** (~10 ms, even across 100,000+ chunks).
-- **Why It Scales to Unlimited PDFs:** Runs locally on your RTX 4060 or on a standard CPU cloud VPS (~400 MB RAM, **no GPU server needed**) at **\$0 cost** and **zero API rate limits**.
+1. **Indexes PDFs (`KnowledgeIngestionService`):** Converts every PDF chunk from Admin uploads or Python-scraped MinIO files into a 768-number vector and saves it into PostgreSQL `pgvector` (`vector_store`) with an **HNSW cosine index**.
+2. **Searches PDFs by Meaning (`AiAdvisorService`):** Converts each farmer's question into a 768-number vector (~15 ms on local RTX 4060 / ~50 ms on a cloud CPU VPS) so `pgvector` HNSW retrieves the **top 4 most relevant PDF paragraphs** (~10 ms) — even when the exact words differ (e.g., *"rice paddy inundation"* matches *"flooded rice field"*).
+3. **Solves 3 Production Problems:**
+   - **Zero rate limits & \$0 cost forever** for unlimited PDFs (100 to 10,000+ files).
+   - **Faster retrieval** (~15 ms on `localhost` vs ~300 ms cloud embedding round-trip).
+   - **No GPU server needed in production** — at only 274 MB (~400 MB RAM), it runs smoothly on a standard AWS/GCP CPU server while **Google Gemini 2.5 Flash** writes the cited Khmer/English answers.
 
 #### Comparison: Chat LLM (`Gemini 2.5 Flash` / `Qwen 3.5 9B`) vs. Embedding Model (`nomic-embed-text`)
 

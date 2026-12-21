@@ -20,6 +20,8 @@ Built on what the project already has: **Spring Boot 4.2, Java 21, Web MVC, `Res
 | Health checks | **Actuator** | `/actuator/health` shows the app and database are running |
 | Running PostgreSQL locally | **Docker Compose support** | Spring starts the PostgreSQL container automatically with the app |
 | Testing | **Testcontainers** | Tests run against a real PostgreSQL |
+| AI Chat & Embeddings (Hybrid RAG) | **Spring AI 2.0 (`ChatClient` + `PgVectorStore`)** | **Google Gemini (`gemini-2.5-flash`)** writes Khmer/English answers grounded in live weather + PDFs; **Ollama `nomic-embed-text`** (274 MB, 768 dims) embeds unlimited PDFs & search queries locally/on CPU at \$0 cost with zero rate limits |
+| Object Storage | **MinIO (S3-compatible)** | Stores uploaded & Python-scraped PDFs; auto-synced into `pgvector` every 15 min via ETag |
 | Less boilerplate | **Lombok** (already added) | Removes getters, setters and constructors |
 
 ## Dependencies for `build.gradle`
