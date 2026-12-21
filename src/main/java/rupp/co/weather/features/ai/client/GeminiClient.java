@@ -15,11 +15,21 @@ import org.springframework.web.client.RestClient;
 import rupp.co.weather.common.resilience.CircuitBreakerRegistry;
 import rupp.co.weather.features.ai.config.AiProperties;
 import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Base64;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /**
  * Standard Spring AI ChatClient facade with dynamic provider switching:
@@ -36,6 +46,11 @@ public class GeminiClient {
     private final RestClient externalRestClient;
     private final AiProperties properties;
     private final CircuitBreakerRegistry circuitBreakerRegistry;
+    private final ObjectMapper objectMapper;
+
+    private final HttpClient streamingHttpClient = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(10))
+            .build();
 
     public boolean isConfigured() {
         return properties.isConfigured();
@@ -73,32 +88,96 @@ public class GeminiClient {
             }
             return full;
         }
-        ChatClient.Builder builder = chatClientBuilderProvider.getIfAvailable();
-        if (builder == null) {
-            log.warn("Spring AI ChatClient.Builder bean is not available — falling back");
-            return null;
-        }
-        ChatClient chatClient = builder.build();
         return circuitBreakerRegistry.getOrCreate("gemini").execute(() -> {
-            ChatClient.ChatClientRequestSpec spec = chatClient.prompt().system(systemPrompt);
-            if (imageBytes != null && imageBytes.length > 0 && mimeType != null) {
-                spec = spec.user(u -> u.text(userPrompt)
-                        .media(MimeTypeUtils.parseMimeType(mimeType), new ByteArrayResource(imageBytes)));
-            } else {
-                spec = spec.user(userPrompt);
+            try {
+                return streamGeminiSse(systemPrompt, userPrompt, imageBytes, mimeType, onChunk);
+            } catch (RuntimeException ex) {
+                throw ex;
+            } catch (Exception ex) {
+                throw new IllegalStateException("Gemini SSE stream failed: " + ex.getMessage(), ex);
             }
-            StringBuilder full = new StringBuilder();
-            Iterable<ChatResponse> stream = spec.stream().chatResponse().toIterable();
-            for (ChatResponse chunkResponse : stream) {
-                String piece = extractChunkText(chunkResponse);
-                if (piece != null && !piece.isEmpty()) {
-                    full.append(piece);
-                    onChunk.accept(piece);
+        });
+    }
+
+    /**
+     * True token streaming via Gemini's native SSE endpoint ({@code :streamGenerateContent?alt=sse}).
+     * Spring AI 2.0.0's Google GenAI stream() buffers the upstream response and emits all chunks at once,
+     * so streaming reads Gemini's SSE lines directly with the JDK HttpClient and forwards each piece immediately.
+     */
+    private String streamGeminiSse(
+            String systemPrompt,
+            String userPrompt,
+            byte[] imageBytes,
+            String mimeType,
+            Consumer<String> onChunk
+    ) throws Exception {
+        String base = (properties.getBaseUrl() == null || properties.getBaseUrl().isBlank())
+                ? "https://generativelanguage.googleapis.com"
+                : properties.getBaseUrl().replaceAll("/+$", "");
+        String url = base + "/v1beta/models/" + properties.getModel() + ":streamGenerateContent?alt=sse";
+
+        List<Map<String, Object>> parts = new ArrayList<>();
+        parts.add(Map.of("text", userPrompt));
+        if (imageBytes != null && imageBytes.length > 0 && mimeType != null) {
+            parts.add(Map.of("inline_data", Map.of(
+                    "mime_type", mimeType,
+                    "data", Base64.getEncoder().encodeToString(imageBytes))));
+        }
+        Map<String, Object> body = Map.of(
+                "systemInstruction", Map.of("parts", List.of(Map.of("text", systemPrompt))),
+                "contents", List.of(Map.of("role", "user", "parts", parts)),
+                "generationConfig", Map.of("temperature", 0.3, "maxOutputTokens", 4096)
+        );
+
+        HttpRequest request = HttpRequest.newBuilder(URI.create(url))
+                .timeout(Duration.ofSeconds(120))
+                .header("Content-Type", "application/json")
+                .header("Accept", "text/event-stream")
+                .header("x-goog-api-key", properties.getApiKey().trim())
+                .POST(HttpRequest.BodyPublishers.ofString(objectMapper.writeValueAsString(body), StandardCharsets.UTF_8))
+                .build();
+
+        HttpResponse<Stream<String>> response = streamingHttpClient.send(
+                request, HttpResponse.BodyHandlers.ofLines());
+        if (response.statusCode() != 200) {
+            String error;
+            try (Stream<String> lines = response.body()) {
+                error = lines.limit(20).reduce("", (a, b) -> a + b);
+            }
+            throw new IllegalStateException("Gemini stream HTTP " + response.statusCode() + ": " + error);
+        }
+
+        StringBuilder full = new StringBuilder();
+        try (Stream<String> lines = response.body()) {
+            Iterator<String> it = lines.iterator();
+            while (it.hasNext()) {
+                String line = it.next();
+                if (!line.startsWith("data:")) {
+                    continue;
+                }
+                String json = line.substring(5).trim();
+                if (json.isEmpty()) {
+                    continue;
+                }
+                JsonNode node = objectMapper.readTree(json);
+                JsonNode candidateParts = node.path("candidates").path(0).path("content").path("parts");
+                if (!candidateParts.isArray()) {
+                    continue;
+                }
+                for (JsonNode part : candidateParts) {
+                    if (part.path("thought").asBoolean(false)) {
+                        continue;
+                    }
+                    JsonNode text = part.path("text");
+                    if (text.isString() && !text.asString().isEmpty()) {
+                        full.append(text.asString());
+                        onChunk.accept(text.asString());
+                    }
                 }
             }
-            String result = full.toString().trim();
-            return result.isEmpty() ? null : result;
-        });
+        }
+        String result = full.toString().trim();
+        return result.isEmpty() ? null : result;
     }
 
     private String callSpringAiGemini(String systemPrompt, String userPrompt, byte[] imageBytes, String mimeType) {

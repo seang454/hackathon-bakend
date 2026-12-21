@@ -43,3 +43,7 @@ scripts/.cache/
 .env
 .env.*
 !.env.example
+
+### IntelliJ HTTP Client private secrets ###
+http-client.private.env.json
+http/ai-stream-test.http
