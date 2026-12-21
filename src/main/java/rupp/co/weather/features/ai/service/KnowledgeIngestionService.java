@@ -132,8 +132,7 @@ public class KnowledgeIngestionService {
                     if (existingOpt.isPresent()) {
                         KnowledgeDocument existing = existingOpt.get();
                         boolean sameEtag = Objects.equals(existing.getStorageEtag(), obj.etag());
-                        boolean alreadyIndexed = "INDEXED".equals(existing.getStatus())
-                                || (!aiProperties.isConfigured() && "STORED_PENDING_AI".equals(existing.getStatus()));
+                        boolean alreadyIndexed = "INDEXED".equals(existing.getStatus());
                         if (sameEtag && alreadyIndexed) {
                             skipped++;
                             continue;
@@ -265,26 +264,27 @@ public class KnowledgeIngestionService {
         }
 
         VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
-        if (vectorStore != null && aiProperties.isConfigured()) {
+        if (vectorStore != null) {
             try {
                 vectorStore.add(chunks);
                 entity.setChunkCount(chunks.size());
                 entity.setStatus("INDEXED");
-                log.info("Indexed PDF '{}' (id={}, pages={}, chunks={}) into pgvector",
-                        title, entity.getId(), pageDocs.size(), chunks.size());
+                log.info("Indexed PDF '{}' (id={}, pages={}, chunks={}) into pgvector via Ollama {}",
+                        title, entity.getId(), pageDocs.size(), chunks.size(), aiProperties.getEmbeddingModel());
             } catch (Exception ex) {
                 log.error("Failed to embed/index PDF '{}' into pgvector: {}", title, ex.getMessage());
                 entity.setStatus("EMBEDDING_FAILED");
                 documentRepository.save(entity);
                 if (throwOnEmbeddingError) {
                     throw new ApiException(HttpStatus.BAD_GATEWAY,
-                            "PDF stored, but embedding into pgvector failed: " + ex.getMessage());
+                            "PDF stored, but embedding into pgvector failed (is Ollama running with nomic-embed-text?): "
+                                    + ex.getMessage());
                 }
             }
         } else {
             entity.setChunkCount(0);
             entity.setStatus("STORED_PENDING_AI");
-            log.warn("AI is disabled or API key missing — stored PDF '{}' without vector embeddings", title);
+            log.warn("VectorStore bean unavailable — stored PDF '{}' without vector embeddings", title);
         }
 
         return KnowledgeDocumentDto.from(documentRepository.save(entity));
@@ -295,7 +295,7 @@ public class KnowledgeIngestionService {
      */
     public List<Document> searchRelevantChunks(String query) {
         VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
-        if (vectorStore == null || !aiProperties.isConfigured() || query == null || query.isBlank()) {
+        if (vectorStore == null || query == null || query.isBlank()) {
             return List.of();
         }
         try {

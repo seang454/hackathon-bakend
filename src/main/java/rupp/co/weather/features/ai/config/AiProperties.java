@@ -15,7 +15,7 @@ public class AiProperties {
     private String baseUrl = "https://generativelanguage.googleapis.com";
     private String apiKey = "";
     private String model = "gemini-2.5-flash";
-    private String embeddingModel = "text-embedding-004";
+    private String embeddingModel = "nomic-embed-text";
     private int ragTopK = 4;
     private double ragSimilarityThreshold = 0.55;
 

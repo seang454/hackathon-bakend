@@ -6,10 +6,10 @@ Technical guide explaining the **standard enterprise Spring AI 2.0** architectur
 
 ## 1. Architecture Overview (Dual-RAG with Spring AI 2.0)
 
-Powered by **Spring AI `2.0.0`** (`spring-ai-starter-model-google-genai`, `spring-ai-starter-model-google-genai-embedding`, `spring-ai-starter-vector-store-pgvector`, `spring-ai-pdf-document-reader`) + **PostgreSQL 17 (`pgvector/pgvector:pg17`)** + **MinIO**:
+Powered by **Spring AI `2.0.0` Hybrid RAG** (`spring-ai-starter-model-google-genai`, `spring-ai-starter-model-ollama`, `spring-ai-starter-vector-store-pgvector`, `spring-ai-pdf-document-reader`) + **PostgreSQL 17 (`pgvector/pgvector:pg17`)** + **MinIO**:
 
 1. **Live Data RAG:** Automatically injects real-time DataEF weather/AQI/UV, Open-Meteo soil/spray/drying forecasts, and Mekong/Tonle Sap flood risk for the user's exact Cambodia location.
-2. **PDF Knowledge Base RAG:** Admins upload official Cambodian farming/crop/disease/weather PDFs → stored in **MinIO** → extracted via Spring AI **`PagePdfDocumentReader`** → chunked via **`TokenTextSplitter`** → embedded with Google Gemini **`text-embedding-004`** → indexed in **PostgreSQL `pgvector`** (`vector_store`, HNSW cosine index).
+2. **Unlimited PDF Knowledge Base (Local Ollama Embeddings + `pgvector`):** Admins or your Python scraper upload Cambodia farming/climate/flood PDFs → stored in **MinIO** → extracted via Spring AI **`PagePdfDocumentReader`** → chunked via **`TokenTextSplitter`** → embedded locally via **Ollama `nomic-embed-text` (274 MB, 768 dims, \$0 cost, zero rate limits)** → indexed in **PostgreSQL `pgvector`** (`vector_store`, HNSW cosine index).
 3. **Standard Spring AI `ChatClient` + Custom Fine-Tuned Switch:** Uses official Spring AI `ChatClient` for Gemini by default (`AI_PROVIDER=gemini`), or switches via `.env` to any self-hosted/fine-tuned OpenAI-compatible LLM (`AI_PROVIDER=openai_compatible` for Ollama, vLLM, SeaLLM, etc.).
 4. **Zero-Downtime Rule-Based Fallback:** If AI is disabled, quota-limited, or the `"gemini"` `CircuitBreaker` opens, `AiAdvisorService` instantly returns a live summary from PostgreSQL/Open-Meteo rules.
 
@@ -100,13 +100,16 @@ sequenceDiagram
 ## 5. Configuration (`.env`)
 
 ```env
-# Spring AI + Google Gemini (same key powers Chat AND PDF Embeddings!)
+# Spring AI Hybrid RAG: Cloud Gemini Chat + Local Ollama Embeddings (unlimited $0 PDFs)
 AI_ENABLED=true
 AI_PROVIDER=gemini                 # gemini | openai_compatible
 AI_BASE_URL=https://generativelanguage.googleapis.com
 AI_MODEL=gemini-2.5-flash          # or gemini-2.5-flash-lite / gemini-2.5-pro
-AI_EMBEDDING_MODEL=text-embedding-004
 GEMINI_API_KEY=<your-google-ai-studio-key>
+
+# Local / CPU Ollama Embedding Server (nomic-embed-text = 274 MB, 768 dims)
+OLLAMA_BASE_URL=http://localhost:11434
+AI_EMBEDDING_MODEL=nomic-embed-text
 
 # MinIO Object Storage (runs in compose.yaml on ports 9000 / 9001)
 MINIO_ENABLED=true
