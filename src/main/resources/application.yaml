@@ -32,6 +32,28 @@ spring:
   docker:
     compose:
       lifecycle-management: start_only
+  servlet:
+    multipart:
+      max-file-size: 25MB
+      max-request-size: 25MB
+  ai:
+    google:
+      genai:
+        api-key: ${GEMINI_API_KEY:disabled-local-key}
+        chat:
+          options:
+            model: ${AI_MODEL:gemini-2.5-flash}
+        embedding:
+          api-key: ${GEMINI_API_KEY:disabled-local-key}
+          text:
+            options:
+              model: ${AI_EMBEDDING_MODEL:text-embedding-004}
+    vectorstore:
+      pgvector:
+        initialize-schema: false
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 768
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
@@ -143,9 +165,21 @@ app:
 
   ai:
     enabled: ${AI_ENABLED:false}
-    base-url: https://generativelanguage.googleapis.com
+    provider: ${AI_PROVIDER:gemini} # gemini (Spring AI ChatClient) | openai_compatible (custom/fine-tuned LLM)
+    base-url: ${AI_BASE_URL:https://generativelanguage.googleapis.com}
     api-key: ${GEMINI_API_KEY:}
-    model: gemini-2.5-flash
+    model: ${AI_MODEL:gemini-2.5-flash}
+    embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-004}
+    rag-top-k: ${AI_RAG_TOP_K:4}
+    rag-similarity-threshold: ${AI_RAG_SIMILARITY_THRESHOLD:0.55}
+
+  storage:
+    minio:
+      enabled: ${MINIO_ENABLED:false}
+      endpoint: ${MINIO_ENDPOINT:http://localhost:9000}
+      access-key: ${MINIO_ACCESS_KEY:minioadmin}
+      secret-key: ${MINIO_SECRET_KEY:minioadmin123}
+      bucket: ${MINIO_BUCKET:weather-knowledge}
 
   security:
     jwt:

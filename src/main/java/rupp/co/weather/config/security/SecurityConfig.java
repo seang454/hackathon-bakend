@@ -35,6 +35,8 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(
                                 "/api/v1/admin/**",
+                                "/api/v1/ai/documents",
+                                "/api/v1/ai/documents/**",
                                 "/api/v1/alerts/evaluate",
                                 "/api/v1/notifications/logs",
                                 "/api/v1/notifications/test",

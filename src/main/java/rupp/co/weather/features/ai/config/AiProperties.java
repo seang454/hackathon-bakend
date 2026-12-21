@@ -11,7 +11,25 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "app.ai")
 public class AiProperties {
     private boolean enabled = false;
+    private String provider = "gemini"; // gemini (Spring AI ChatClient) | openai_compatible
     private String baseUrl = "https://generativelanguage.googleapis.com";
     private String apiKey = "";
     private String model = "gemini-2.5-flash";
+    private String embeddingModel = "text-embedding-004";
+    private int ragTopK = 4;
+    private double ragSimilarityThreshold = 0.55;
+
+    public boolean isOpenAiCompatible() {
+        return "openai_compatible".equalsIgnoreCase(provider);
+    }
+
+    public boolean isConfigured() {
+        if (!enabled) {
+            return false;
+        }
+        if (isOpenAiCompatible()) {
+            return baseUrl != null && !baseUrl.isBlank();
+        }
+        return apiKey != null && !apiKey.isBlank() && !"disabled-local-key".equals(apiKey.trim());
+    }
 }

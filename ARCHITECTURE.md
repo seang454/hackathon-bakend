@@ -27,7 +27,7 @@ flowchart TB
             ALE["alerts/<br/>Threshold Rules & Flood Risk"]
             NOT["notification/<br/>Telegram Bot & SMTP Email"]
             ANA["analytics/<br/>Leaderboards & Archive"]
-            AI["ai/<br/>Gemini Grounded Advisor"]
+            AI["ai/<br/>Spring AI 2.0 Dual-RAG + PDF KB"]
             BIL["billing/<br/>Bakong KHQR Subscriptions"]
         end
 
@@ -35,7 +35,8 @@ flowchart TB
         CACHE[("Caffeine Cache<br/>6h Static + 30m Volatile")]
     end
 
-    DB[("PostgreSQL 17<br/>Flyway V1–V8")]
+    DB[("PostgreSQL 17 + pgvector<br/>Flyway V1–V9")]
+    MINIO[("MinIO S3 Storage<br/>PDF Knowledge Docs")]
 
     subgraph Ext["External APIs"]
         DAEF["DataEF API<br/>Bulk CSV /file + Weather, AQI, UV"]
@@ -58,6 +59,7 @@ flowchart TB
     AUTH --> DB
     ANA --> DB
     AI --> DB
+    AI --> MINIO
     BIL --> DB
     AGR --> LOC
     AGR --> WEA

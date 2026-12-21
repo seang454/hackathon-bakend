@@ -2,6 +2,9 @@ package rupp.co.weather.features.ai.client;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
@@ -13,50 +16,77 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Calls Google Gemini generateContent REST API using RestClient.
+ * Standard Spring AI ChatClient facade with dynamic provider switching:
+ * - provider=gemini (default): uses Spring AI ChatClient backed by Google GenAI (Gemini).
+ * - provider=openai_compatible: calls any OpenAI-compatible /chat/completions endpoint
+ *   (Ollama, vLLM, fine-tuned Khmer agro LLM, OpenRouter, OpenAI).
  */
 @Slf4j
 @Component
 @RequiredArgsConstructor
 public class GeminiClient {
 
+    private final ObjectProvider<ChatClient.Builder> chatClientBuilderProvider;
     private final RestClient externalRestClient;
     private final AiProperties properties;
     private final CircuitBreakerRegistry circuitBreakerRegistry;
 
     public boolean isConfigured() {
-        return properties.isEnabled() && properties.getApiKey() != null && !properties.getApiKey().isBlank();
+        return properties.isConfigured();
     }
 
     public String generateAnswer(String systemPrompt, String userPrompt) {
-        String url = String.format("%s/v1beta/models/%s:generateContent",
-                properties.getBaseUrl(), properties.getModel());
+        if (properties.isOpenAiCompatible()) {
+            return callOpenAiCompatible(systemPrompt, userPrompt);
+        }
+        return callSpringAiGemini(systemPrompt, userPrompt);
+    }
+
+    private String callSpringAiGemini(String systemPrompt, String userPrompt) {
+        ChatClient.Builder builder = chatClientBuilderProvider.getIfAvailable();
+        if (builder == null) {
+            log.warn("Spring AI ChatClient.Builder bean is not available — falling back");
+            return null;
+        }
+        ChatClient chatClient = builder.build();
+        return circuitBreakerRegistry.getOrCreate("gemini").execute(() ->
+                chatClient.prompt()
+                        .system(systemPrompt)
+                        .user(userPrompt)
+                        .call()
+                        .content()
+        );
+    }
+
+    private String callOpenAiCompatible(String systemPrompt, String userPrompt) {
+        String base = properties.getBaseUrl().replaceAll("/+$", "");
+        String url = base.endsWith("/chat/completions") ? base : (base + "/chat/completions");
 
         Map<String, Object> body = Map.of(
-                "system_instruction", Map.of(
-                        "parts", List.of(Map.of("text", systemPrompt))
+                "model", properties.getModel(),
+                "messages", List.of(
+                        Map.of("role", "system", "content", systemPrompt),
+                        Map.of("role", "user", "content", userPrompt)
                 ),
-                "contents", List.of(Map.of(
-                        "role", "user",
-                        "parts", List.of(Map.of("text", userPrompt))
-                ))
+                "temperature", 0.3
         );
 
-        JsonNode response = circuitBreakerRegistry.getOrCreate("gemini").execute(() ->
-                externalRestClient
-                        .post()
-                        .uri(url)
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .header("x-goog-api-key", properties.getApiKey().trim())
-                        .body(body)
-                        .retrieve()
-                        .body(JsonNode.class));
+        JsonNode response = circuitBreakerRegistry.getOrCreate("gemini").execute(() -> {
+            RestClient.RequestBodySpec spec = externalRestClient
+                    .post()
+                    .uri(url)
+                    .contentType(MediaType.APPLICATION_JSON);
+            if (properties.getApiKey() != null && !properties.getApiKey().isBlank()) {
+                spec = spec.header(HttpHeaders.AUTHORIZATION, "Bearer " + properties.getApiKey().trim());
+            }
+            return spec.body(body).retrieve().body(JsonNode.class);
+        });
 
-        if (response != null && response.has("candidates") && response.get("candidates").isArray()
-                && !response.get("candidates").isEmpty()) {
-            JsonNode parts = response.get("candidates").get(0).path("content").path("parts");
-            if (parts.isArray() && !parts.isEmpty() && parts.get(0).has("text")) {
-                return parts.get(0).get("text").asString();
+        if (response != null && response.has("choices") && response.get("choices").isArray()
+                && !response.get("choices").isEmpty()) {
+            JsonNode content = response.get("choices").get(0).path("message").path("content");
+            if (content.isString()) {
+                return content.asString();
             }
         }
         return null;

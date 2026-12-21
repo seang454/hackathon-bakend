@@ -47,6 +47,12 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-mail'
     implementation 'org.springframework.boot:spring-boot-starter-security'
     implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.0'
+    implementation platform('org.springframework.ai:spring-ai-bom:2.0.0')
+    implementation 'org.springframework.ai:spring-ai-starter-model-google-genai'
+    implementation 'org.springframework.ai:spring-ai-starter-model-google-genai-embedding'
+    implementation 'org.springframework.ai:spring-ai-starter-vector-store-pgvector'
+    implementation 'org.springframework.ai:spring-ai-pdf-document-reader'
+    implementation 'io.minio:minio:8.5.17'
 
     developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
@@ -206,14 +212,14 @@ src/main/java/rupp/co/weather
     │   ├── controller/          AdminController
     │   ├── dto/                 ImportStatusDto, RefreshResultDto
     │   └── service/             AdminService
-    ├── ai/                      AI Weather & Farming Advisor (Khmer/English LLM grounded in DB)
-    │   ├── config/              AiProperties
-    │   ├── client/              GeminiClient (RestClient)
-    │   ├── controller/          AiAdvisorController
-    │   ├── domain/              AiConversation, AiMessage
-    │   ├── dto/                 AiAskRequestDto, AiAskResponseDto
-    │   ├── repository/          AiConversationRepository, AiMessageRepository
-    │   └── service/             AiAdvisorService
+    ├── ai/                      Enterprise Spring AI 2.0 Dual-RAG Advisor + PDF Knowledge Base
+    │   ├── config/              AiProperties, MinioProperties
+    │   ├── client/              GeminiClient (Spring AI ChatClient + openai_compatible switch)
+    │   ├── controller/          AiAdvisorController, KnowledgeDocumentController
+    │   ├── domain/              AiConversation, KnowledgeDocument
+    │   ├── dto/                 AiAskRequestDto, AiAskResponseDto, KnowledgeDocumentDto
+    │   ├── repository/          AiConversationRepository, KnowledgeDocumentRepository
+    │   └── service/             AiAdvisorService, KnowledgeIngestionService, MinioStorageService
     └── billing/                 Paid tiers (FREE / PRO_FARM / BUSINESS) & Bakong KHQR
         ├── config/              BakongProperties (direct, proxy/relay, test-mode, mock-mode)
         ├── client/              BakongClient (EMVCo CRC-16 KHQR generator + MD5 verify)

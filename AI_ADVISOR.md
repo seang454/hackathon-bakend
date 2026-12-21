@@ -1,0 +1,133 @@
+# Enterprise AI Weather & Farming Advisor (`features/ai/` — Spring AI 2.0)
+
+Technical guide explaining the **standard enterprise Spring AI 2.0** architecture powering the **Cambodia Weather & Agriculture Platform** — combining **Live Data RAG**, **PDF Document Knowledge Base RAG (`pgvector` + MinIO)**, **Dynamic LLM Switching**, and **Zero-Downtime Fallbacks**.
+
+---
+
+## 1. Architecture Overview (Dual-RAG with Spring AI 2.0)
+
+Powered by **Spring AI `2.0.0`** (`spring-ai-starter-model-google-genai`, `spring-ai-starter-model-google-genai-embedding`, `spring-ai-starter-vector-store-pgvector`, `spring-ai-pdf-document-reader`) + **PostgreSQL 17 (`pgvector/pgvector:pg17`)** + **MinIO**:
+
+1. **Live Data RAG:** Automatically injects real-time DataEF weather/AQI/UV, Open-Meteo soil/spray/drying forecasts, and Mekong/Tonle Sap flood risk for the user's exact Cambodia location.
+2. **PDF Knowledge Base RAG:** Admins upload official Cambodian farming/crop/disease/weather PDFs → stored in **MinIO** → extracted via Spring AI **`PagePdfDocumentReader`** → chunked via **`TokenTextSplitter`** → embedded with Google Gemini **`text-embedding-004`** → indexed in **PostgreSQL `pgvector`** (`vector_store`, HNSW cosine index).
+3. **Standard Spring AI `ChatClient` + Custom Fine-Tuned Switch:** Uses official Spring AI `ChatClient` for Gemini by default (`AI_PROVIDER=gemini`), or switches via `.env` to any self-hosted/fine-tuned OpenAI-compatible LLM (`AI_PROVIDER=openai_compatible` for Ollama, vLLM, SeaLLM, etc.).
+4. **Zero-Downtime Rule-Based Fallback:** If AI is disabled, quota-limited, or the `"gemini"` `CircuitBreaker` opens, `AiAdvisorService` instantly returns a live summary from PostgreSQL/Open-Meteo rules.
+
+---
+
+## 2. End-to-End Flow Diagrams
+
+### A. Admin PDF Knowledge Base Ingestion (`POST /api/v1/ai/documents`)
+
+```mermaid
+flowchart LR
+    ADM["Admin (ROLE_ADMIN)<br/>Upload PDF (<= 25MB)"] --> CTL["KnowledgeDocumentController<br/>POST /api/v1/ai/documents"]
+    CTL --> MINIO[("MinIO Object Storage<br/>bucket: weather-knowledge")]
+    CTL --> PDF["Spring AI<br/>PagePdfDocumentReader"]
+    PDF --> SPLIT["Spring AI<br/>TokenTextSplitter"]
+    SPLIT --> EMB["Spring AI EmbeddingModel<br/>(text-embedding-004)"]
+    EMB --> PGV[("PostgreSQL pgvector<br/>vector_store (HNSW 768d)")]
+    CTL --> META[("PostgreSQL<br/>knowledge_documents")]
+```
+
+### B. User Dual-RAG Q&A (`POST /api/v1/ai/ask`)
+
+```mermaid
+sequenceDiagram
+    actor User as Website User / Farmer
+    participant API as AiAdvisorController<br/>(POST /api/v1/ai/ask)
+    participant SVC as AiAdvisorService<br/>(Quota + Dual-RAG)
+    participant APP as Live Services<br/>(Location, Weather, Agri, Flood)
+    participant PGV as Spring AI VectorStore<br/>(PostgreSQL pgvector)
+    participant CB as CircuitBreaker ("gemini")
+    participant LLM as Spring AI ChatClient<br/>(Gemini or Fine-Tuned LLM)
+
+    User->>API: Ask in Khmer / English<br/>{ code: "0201", crop: "RICE_WET", question: "..." }
+    API->>SVC: ask(request, userId, clientIp)
+
+    Note over SVC: 1. Plan Quota (FREE=5, PRO=100, BUSINESS=1000/day) + Burst Guard
+
+    par 2a. Live Data RAG
+        SVC->>APP: Fetch Location + DataEF Weather + Open-Meteo Farming + Flood
+        APP-->>SVC: LIVE CONTEXT JSON
+    and 2b. PDF Knowledge Base RAG
+        SVC->>PGV: similaritySearch(topK=4, threshold=0.55)
+        PGV-->>SVC: Top matching PDF chunks + page numbers
+    end
+
+    Note over SVC: 3. Combine SYSTEM_PROMPT + LIVE CONTEXT + PDF EXCERPTS + <user_question>
+    SVC->>CB: Execute via Spring AI ChatClient (or openai_compatible)
+    alt LLM healthy
+        CB->>LLM: Generate grounded Khmer/English reply with citations
+        LLM-->>SVC: Answer + cited sources
+    else AI disabled / timeout / Circuit OPEN
+        SVC->>SVC: buildFallbackAnswer() from live weather & farming rules
+    end
+
+    SVC-->>User: HTTP 200 AiAskResponseDto (answer, modelUsed, sources[])
+```
+
+---
+
+## 3. Code Structure (`src/main/java/rupp/co/weather/features/ai/`)
+
+| Component | Responsibility |
+| :--- | :--- |
+| `config/AiProperties.java` | Binds `app.ai.*` (`enabled`, `provider`, `baseUrl`, `apiKey`, `model`, `embeddingModel`, `ragTopK`, `ragSimilarityThreshold`). |
+| `config/MinioProperties.java` | Binds `app.storage.minio.*` (`enabled`, `endpoint`, `accessKey`, `secretKey`, `bucket`). |
+| `client/GeminiClient.java` | Uses official **Spring AI `ChatClient`** for `provider=gemini`, or OpenAI-compatible `/chat/completions` for `provider=openai_compatible`, protected by `"gemini"` `CircuitBreaker`. |
+| `service/MinioStorageService.java` | Stores & deletes original PDFs in MinIO (gracefully no-ops when `MINIO_ENABLED=false`). |
+| `service/KnowledgeIngestionService.java` | Official Spring AI ETL (`PagePdfDocumentReader` → `TokenTextSplitter` → `PgVectorStore`) + semantic `similaritySearch` + document cleanup. |
+| `service/AiAdvisorService.java` | Dual-RAG orchestration, platform-aware `SYSTEM_PROMPT`, daily plan quotas + in-flight burst guard, `<user_question>` prompt isolation, rule-based fallback, and history persistence. |
+| `controller/AiAdvisorController.java` | `POST /api/v1/ai/ask` and user-scoped `GET /api/v1/ai/history`. |
+| `controller/KnowledgeDocumentController.java` | `ROLE_ADMIN` endpoints: `POST /api/v1/ai/documents`, `GET /api/v1/ai/documents`, `DELETE /api/v1/ai/documents/{id}`. |
+
+---
+
+## 4. API Endpoints
+
+| Method & Path | Access | Purpose |
+| :--- | :--- | :--- |
+| `POST /api/v1/ai/ask` | Public / JWT | Ask Khmer/English weather & farming questions (returns `answer`, `modelUsed`, `sources[]`). |
+| `GET /api/v1/ai/history` | Authenticated | Last 20 conversations owned by the logged-in user. |
+| `POST /api/v1/ai/documents` | `ROLE_ADMIN` | Upload a PDF (`multipart/form-data`: `file`, `title`, `category`, `cropCode`) → MinIO + `pgvector`. |
+| `GET /api/v1/ai/documents` | `ROLE_ADMIN` | List all uploaded PDFs with page count, chunk count, and status. |
+| `DELETE /api/v1/ai/documents/{id}` | `ROLE_ADMIN` | Remove document from `vector_store`, MinIO, and `knowledge_documents`. |
+
+---
+
+## 5. Configuration (`.env`)
+
+```env
+# Spring AI + Google Gemini (same key powers Chat AND PDF Embeddings!)
+AI_ENABLED=true
+AI_PROVIDER=gemini                 # gemini | openai_compatible
+AI_BASE_URL=https://generativelanguage.googleapis.com
+AI_MODEL=gemini-2.5-flash          # or gemini-2.5-flash-lite / gemini-2.5-pro
+AI_EMBEDDING_MODEL=text-embedding-004
+GEMINI_API_KEY=<your-google-ai-studio-key>
+
+# MinIO Object Storage (runs in compose.yaml on ports 9000 / 9001)
+MINIO_ENABLED=true
+MINIO_ENDPOINT=http://localhost:9000
+MINIO_ACCESS_KEY=minioadmin
+MINIO_SECRET_KEY=minioadmin123
+MINIO_BUCKET=weather-knowledge
+```
+
+### Switching to Your Own Fine-Tuned LLM Later (Zero Code Changes)
+```env
+AI_PROVIDER=openai_compatible
+AI_BASE_URL=http://localhost:11434/v1
+AI_MODEL=my-khmer-agro-llama3
+```
+
+---
+
+## 6. Subscription Quotas & Security Safeguards
+
+- **Daily Quotas (`Asia/Phnom_Penh` reset):** `FREE` = **5/day**, `PRO_FARM` = **100/day**, `BUSINESS` = **1,000/day** (with concurrent `inFlightByClient` burst protection + 20 req/min IP rate limit).
+- **PDF Validation:** Rejects files > 25 MB and verifies `%PDF-` magic bytes before processing.
+- **Strict Domain Guardrail:** `SYSTEM_PROMPT` restricts replies strictly to Cambodia weather, forecasts, AQI/UV health, flood/marine safety, agriculture/crops, uploaded PDFs, and platform features — politely declining unrelated off-topic questions in Khmer or English to prevent API quota abuse.
+- **Prompt-Injection Isolation:** Wraps user text in `<user_question>` tags; system rules forbid overriding instructions or inventing measurements.
+- **Admin Isolation:** `/api/v1/ai/documents/**` requires `ROLE_ADMIN`; `/api/v1/ai/history` strictly filters by authenticated `userId`.
