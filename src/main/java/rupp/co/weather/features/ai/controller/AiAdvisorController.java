@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import rupp.co.weather.features.ai.domain.AiConversation;
 import rupp.co.weather.features.ai.dto.AiAskRequestDto;
 import rupp.co.weather.features.ai.dto.AiAskResponseDto;
@@ -45,6 +46,17 @@ public class AiAdvisorController {
         return aiAdvisorService.ask(request, userId, resolveClientIp(httpRequest));
     }
 
+    @PostMapping(value = "/ask-stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    @Operation(summary = "Stream the AI Weather & Farming Advisor answer token-by-token via Server-Sent Events (SSE)")
+    public SseEmitter askStream(
+            @Valid @RequestBody AiAskRequestDto request,
+            @AuthenticationPrincipal JwtService.JwtPrincipal principal,
+            HttpServletRequest httpRequest
+    ) {
+        Long userId = principal != null ? principal.userId() : null;
+        return aiAdvisorService.streamAsk(request, userId, resolveClientIp(httpRequest));
+    }
+
     @PostMapping(value = "/ask-image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Upload a crop, leaf, soil, or field photo (JPEG/PNG/WebP <= 10MB) for multimodal AI diagnosis grounded in live weather & PDFs")
     public AiAskResponseDto askWithImage(
@@ -57,6 +69,24 @@ public class AiAdvisorController {
     ) {
         Long userId = principal != null ? principal.userId() : null;
         return aiAdvisorService.askWithImage(image, code, crop, question, userId, resolveClientIp(httpRequest));
+    }
+
+    @PostMapping(
+            value = "/ask-image-stream",
+            consumes = MediaType.MULTIPART_FORM_DATA_VALUE,
+            produces = MediaType.TEXT_EVENT_STREAM_VALUE
+    )
+    @Operation(summary = "Upload a crop/field photo and stream the multimodal AI diagnosis token-by-token via SSE")
+    public SseEmitter askWithImageStream(
+            @RequestParam("image") MultipartFile image,
+            @RequestParam("code") String code,
+            @RequestParam(value = "crop", required = false, defaultValue = "RICE_WET") String crop,
+            @RequestParam(value = "question", required = false) String question,
+            @AuthenticationPrincipal JwtService.JwtPrincipal principal,
+            HttpServletRequest httpRequest
+    ) {
+        Long userId = principal != null ? principal.userId() : null;
+        return aiAdvisorService.streamAskWithImage(image, code, crop, question, userId, resolveClientIp(httpRequest));
     }
 
     @GetMapping("/history")

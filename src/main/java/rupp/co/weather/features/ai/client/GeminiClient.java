@@ -3,6 +3,8 @@ package rupp.co.weather.features.ai.client;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.model.ChatResponse;
+import org.springframework.ai.chat.model.Generation;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
@@ -17,6 +19,7 @@ import tools.jackson.databind.JsonNode;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Consumer;
 
 /**
  * Standard Spring AI ChatClient facade with dynamic provider switching:
@@ -52,6 +55,52 @@ public class GeminiClient {
         return callSpringAiGemini(systemPrompt, userPrompt, imageBytes, mimeType);
     }
 
+    /**
+     * Streams tokens/chunks incrementally as Gemini generates them.
+     * Calls {@code onChunk} for every non-empty text chunk and returns the full concatenated answer.
+     */
+    public String streamAnswer(
+            String systemPrompt,
+            String userPrompt,
+            byte[] imageBytes,
+            String mimeType,
+            Consumer<String> onChunk
+    ) {
+        if (properties.isOpenAiCompatible()) {
+            String full = callOpenAiCompatible(systemPrompt, userPrompt, imageBytes, mimeType);
+            if (full != null && !full.isBlank()) {
+                onChunk.accept(full);
+            }
+            return full;
+        }
+        ChatClient.Builder builder = chatClientBuilderProvider.getIfAvailable();
+        if (builder == null) {
+            log.warn("Spring AI ChatClient.Builder bean is not available — falling back");
+            return null;
+        }
+        ChatClient chatClient = builder.build();
+        return circuitBreakerRegistry.getOrCreate("gemini").execute(() -> {
+            ChatClient.ChatClientRequestSpec spec = chatClient.prompt().system(systemPrompt);
+            if (imageBytes != null && imageBytes.length > 0 && mimeType != null) {
+                spec = spec.user(u -> u.text(userPrompt)
+                        .media(MimeTypeUtils.parseMimeType(mimeType), new ByteArrayResource(imageBytes)));
+            } else {
+                spec = spec.user(userPrompt);
+            }
+            StringBuilder full = new StringBuilder();
+            Iterable<ChatResponse> stream = spec.stream().chatResponse().toIterable();
+            for (ChatResponse chunkResponse : stream) {
+                String piece = extractChunkText(chunkResponse);
+                if (piece != null && !piece.isEmpty()) {
+                    full.append(piece);
+                    onChunk.accept(piece);
+                }
+            }
+            String result = full.toString().trim();
+            return result.isEmpty() ? null : result;
+        });
+    }
+
     private String callSpringAiGemini(String systemPrompt, String userPrompt, byte[] imageBytes, String mimeType) {
         ChatClient.Builder builder = chatClientBuilderProvider.getIfAvailable();
         if (builder == null) {
@@ -60,20 +109,60 @@ public class GeminiClient {
         }
         ChatClient chatClient = builder.build();
         return circuitBreakerRegistry.getOrCreate("gemini").execute(() -> {
+            ChatResponse response;
             if (imageBytes != null && imageBytes.length > 0 && mimeType != null) {
-                return chatClient.prompt()
+                response = chatClient.prompt()
                         .system(systemPrompt)
                         .user(u -> u.text(userPrompt)
                                 .media(MimeTypeUtils.parseMimeType(mimeType), new ByteArrayResource(imageBytes)))
                         .call()
-                        .content();
+                        .chatResponse();
+            } else {
+                response = chatClient.prompt()
+                        .system(systemPrompt)
+                        .user(userPrompt)
+                        .call()
+                        .chatResponse();
             }
-            return chatClient.prompt()
-                    .system(systemPrompt)
-                    .user(userPrompt)
-                    .call()
-                    .content();
+            return extractFullText(response);
         });
+    }
+
+    /**
+     * Spring AI's GoogleGenAiChatModel maps each Gemini Content Part to its own Generation in
+     * ChatResponse.getResults(). Calling .content() only returns results.get(0), which truncates
+     * multi-part responses mid-sentence. Join all non-thought Generation parts here.
+     */
+    private String extractFullText(ChatResponse response) {
+        String raw = extractChunkText(response);
+        if (raw == null) {
+            return null;
+        }
+        String full = raw.trim();
+        log.debug("Gemini returned {} part(s), total {} chars",
+                response.getResults() != null ? response.getResults().size() : 0, full.length());
+        return full.isEmpty() ? null : full;
+    }
+
+    private String extractChunkText(ChatResponse response) {
+        if (response == null || response.getResults() == null || response.getResults().isEmpty()) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (Generation gen : response.getResults()) {
+            if (gen == null || gen.getOutput() == null) {
+                continue;
+            }
+            Map<String, Object> meta = gen.getOutput().getMetadata();
+            if (meta != null && Boolean.TRUE.equals(meta.get("isThought"))) {
+                continue;
+            }
+            String text = gen.getOutput().getText();
+            if (text != null && !text.isEmpty()) {
+                sb.append(text);
+            }
+        }
+        return sb.length() == 0 ? null : sb.toString();
     }
 
     private String callOpenAiCompatible(String systemPrompt, String userPrompt, byte[] imageBytes, String mimeType) {

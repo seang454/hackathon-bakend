@@ -230,7 +230,7 @@ Add these when turning the platform into a paid SaaS product *(note: Open-Meteo 
 | **Live Weather, 7-Day Forecast & Map** | Yes | Yes | Yes |
 | **Basic Health, Marine & Farming Advice** | Yes | Yes | Yes |
 | **Saved Locations / Farm Plots** | Up to **2** | Up to **25** | Up to **200** |
-| **AI Weather & Farming Advisor (`/ai/ask`)** | **5** questions / day | **100** questions / day | **1,000** questions / day |
+| **AI Weather, Farming & Crop Photo Advisor (`/ai/ask`, `/ai/ask-image`)** | **5** questions / day | **100** questions / day | **1,000** questions / day |
 | **Custom Alerts & Telegram / Email Alerts** | Basic | Full (multiple plots) | Full (team-wide) |
 | **Commercial API Access & Bulk Exports** | No | No | **Yes** |
 

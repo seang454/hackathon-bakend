@@ -82,7 +82,7 @@ flowchart LR
 ```
 
 **How Photo Identification Works:**
-1. **Upload & Verify:** Checks file size (`<= 10 MB`) and binary magic bytes (`JPEG`, `PNG`, `WebP`) plus daily plan quota.
+1. **Upload, Verify & Auto-Compress:** Checks file size (`<= 10 MB`), binary magic bytes (`JPEG`, `PNG`, `WebP`), and daily plan quota (shared with `/ai/ask`: `FREE: 5`, `PRO_FARM: 100`, `BUSINESS: 1,000/day`). Oversized JPEG/PNG photos (`> 250 KB`) are automatically resized in memory to max `1024px` (`82%` quality JPEG) using built-in Java `ImageIO` for fast, low-bandwidth Gemini Vision calls with zero temp files on disk.
 2. **Spring AI Multimodal Attachment:** `GeminiClient.generateAnswerWithImage()` attaches raw image bytes via Spring AI `ChatClient` `.media(mimeType, imageResource)` (or OpenAI Vision `image_url` data URI in `openai_compatible` mode).
 3. **Visual Screening (`gemini-3.5-flash-lite`):** Inspects leaf spots, yellowing/chlorosis, lesions, pest damage, dry/cracked soil, or standing floodwater directly from image pixels.
 4. **Cross-Check with Live Data & PDFs:** Combines the visual diagnosis with live local spray windows, irrigation `ET0`, flood risk, and cited Cambodia research PDFs — while stating visual screening limitations honestly.
@@ -108,8 +108,10 @@ flowchart LR
 
 | Method & Path | Access | Purpose |
 | :--- | :--- | :--- |
-| `POST /api/v1/ai/ask` | Public / JWT | Ask Khmer/English weather & farming questions (returns `answer`, `modelUsed`, `sources[]`). |
+| `POST /api/v1/ai/ask` | Public / JWT | Ask Khmer/English weather & farming questions (returns complete JSON `answer`, `modelUsed`, `sources[]`). |
+| `POST /api/v1/ai/ask-stream` | Public / JWT | **SSE (`text/event-stream`)** version of `/ask` — streams `meta` (location + PDF `sources[]`), `chunk` (`{"text":"..."}` token-by-token as Gemini generates), and `done` events in real time without waiting for completion. |
 | `POST /api/v1/ai/ask-image` | Public / JWT | Multimodal crop/leaf/soil/field photo upload (`multipart/form-data`: `image` JPEG/PNG/WebP ≤ 10 MB, `code`, `crop`, `question`) for visual disease/stress diagnosis + live spray/weather advice + PDF citations. |
+| `POST /api/v1/ai/ask-image-stream` | Public / JWT | **SSE (`text/event-stream`)** version of `/ask-image` — streams multimodal photo diagnosis token-by-token (`meta`, `chunk`, `done`). |
 | `GET /api/v1/ai/history` | Authenticated | Last 20 conversations owned by the logged-in user. |
 | `POST /api/v1/ai/documents` | `ROLE_ADMIN` | Upload a PDF (`multipart/form-data`: `file`, `title`, `category`, `cropCode`) → MinIO + `pgvector`. |
 | `POST /api/v1/ai/documents/sync-minio` | `ROLE_ADMIN` | Manually trigger MinIO → `pgvector` sync for PDFs dropped directly into MinIO (e.g. by a Python scraper). Also runs automatically every 15 min via `KnowledgeSyncScheduler`. |
