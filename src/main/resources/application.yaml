@@ -45,7 +45,7 @@ spring:
         api-key: ${GEMINI_API_KEY:disabled-local-key}
         chat:
           options:
-            model: ${AI_MODEL:gemini-2.5-flash}
+            model: ${AI_MODEL:gemini-3.5-flash-lite}
     ollama:
       base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
       embedding:
@@ -171,7 +171,7 @@ app:
     provider: ${AI_PROVIDER:gemini} # gemini (Spring AI ChatClient) | openai_compatible (custom/fine-tuned LLM)
     base-url: ${AI_BASE_URL:https://generativelanguage.googleapis.com}
     api-key: ${GEMINI_API_KEY:}
-    model: ${AI_MODEL:gemini-2.5-flash}
+    model: ${AI_MODEL:gemini-3.5-flash-lite}
     embedding-model: ${AI_EMBEDDING_MODEL:nomic-embed-text}
     rag-top-k: ${AI_RAG_TOP_K:4}
     rag-similarity-threshold: ${AI_RAG_SIMILARITY_THRESHOLD:0.55}

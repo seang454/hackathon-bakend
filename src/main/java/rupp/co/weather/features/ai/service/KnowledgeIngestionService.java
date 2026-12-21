@@ -2,6 +2,9 @@ package rupp.co.weather.features.ai.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.reader.pdf.PagePdfDocumentReader;
 import org.springframework.ai.reader.pdf.config.PdfDocumentReaderConfig;
@@ -162,9 +165,9 @@ public class KnowledgeIngestionService {
                     } else {
                         indexed++;
                     }
-                } catch (Exception ex) {
+                } catch (Exception | StackOverflowError ex) {
                     failed++;
-                    log.warn("Failed to sync MinIO PDF {}: {}", obj.objectKey(), ex.getMessage());
+                    log.warn("Failed to sync MinIO PDF {}: {}", obj.objectKey(), ex.toString());
                 }
             }
 
@@ -199,19 +202,7 @@ public class KnowledgeIngestionService {
             Long uploadedBy,
             boolean throwOnEmbeddingError
     ) {
-        ByteArrayResource resource = new ByteArrayResource(bytes) {
-            @Override
-            public String getFilename() {
-                return fileName;
-            }
-        };
-        PagePdfDocumentReader pdfReader = new PagePdfDocumentReader(
-                resource,
-                PdfDocumentReaderConfig.builder()
-                        .withPagesPerDocument(1)
-                        .build()
-        );
-        List<Document> pageDocs = pdfReader.read();
+        List<Document> pageDocs = extractPdfPages(bytes, fileName);
         if (pageDocs.isEmpty()) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PDF contains no extractable text: " + fileName);
         }
@@ -252,15 +243,22 @@ public class KnowledgeIngestionService {
         }
 
         TokenTextSplitter splitter = TokenTextSplitter.builder().build();
-        List<Document> chunks = splitter.apply(pageDocs);
-        for (Document chunk : chunks) {
-            chunk.getMetadata().put("document_id", String.valueOf(entity.getId()));
-            chunk.getMetadata().put("title", title);
-            chunk.getMetadata().put("file_name", fileName);
-            chunk.getMetadata().put("category", category);
-            if (cropCode != null) {
-                chunk.getMetadata().put("crop_code", cropCode);
+        List<Document> rawChunks = splitter.apply(pageDocs);
+        List<Document> chunks = new java.util.ArrayList<>(rawChunks.size());
+        for (Document chunk : rawChunks) {
+            String sanitized = sanitizeUtf8(chunk.getText());
+            if (sanitized.isBlank()) {
+                continue;
             }
+            Map<String, Object> meta = new java.util.LinkedHashMap<>(chunk.getMetadata());
+            meta.put("document_id", String.valueOf(entity.getId()));
+            meta.put("title", title);
+            meta.put("file_name", fileName);
+            meta.put("category", category);
+            if (cropCode != null) {
+                meta.put("crop_code", cropCode);
+            }
+            chunks.add(new Document(sanitized, meta));
         }
 
         VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
@@ -332,6 +330,58 @@ public class KnowledgeIngestionService {
         documentRepository.delete(doc);
         log.info("Deleted knowledge document id={} '{}' ({} vector chunks removed)",
                 id, doc.getTitle(), deletedVectors);
+    }
+
+    private List<Document> extractPdfPages(byte[] bytes, String fileName) {
+        try {
+            ByteArrayResource resource = new ByteArrayResource(bytes) {
+                @Override
+                public String getFilename() {
+                    return fileName;
+                }
+            };
+            PagePdfDocumentReader pdfReader = new PagePdfDocumentReader(
+                    resource,
+                    PdfDocumentReaderConfig.builder()
+                            .withPagesPerDocument(1)
+                            .build()
+            );
+            return pdfReader.read();
+        } catch (Exception | StackOverflowError ex) {
+            log.warn("Spring AI PagePdfDocumentReader failed on {} ({}) — falling back to Apache PDFBox PDFTextStripper",
+                    fileName, ex.getClass().getSimpleName());
+            return extractPdfPagesWithPdfBox(bytes, fileName);
+        }
+    }
+
+    private List<Document> extractPdfPagesWithPdfBox(byte[] bytes, String fileName) {
+        List<Document> docs = new java.util.ArrayList<>();
+        try (PDDocument pdDoc = Loader.loadPDF(bytes)) {
+            PDFTextStripper stripper = new PDFTextStripper();
+            int totalPages = pdDoc.getNumberOfPages();
+            for (int page = 1; page <= totalPages; page++) {
+                stripper.setStartPage(page);
+                stripper.setEndPage(page);
+                String text = stripper.getText(pdDoc);
+                if (text != null && !text.isBlank()) {
+                    docs.add(new Document(text.trim(), Map.of(
+                            "page_number", page,
+                            "file_name", fileName
+                    )));
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("PDFBox fallback extraction failed for {}: {}", fileName, ex.getMessage());
+        }
+        return docs;
+    }
+
+    private String sanitizeUtf8(String text) {
+        if (text == null) {
+            return "";
+        }
+        // PostgreSQL UTF-8 TEXT rejects NUL bytes (\u0000) found in some legacy PDFs
+        return text.replace("\u0000", "").trim();
     }
 
     private boolean isPdfHeader(byte[] bytes) {

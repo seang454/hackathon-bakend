@@ -129,7 +129,12 @@ public class AiAdvisorService {
                         modelUsed = aiProperties.getProvider() + ":" + aiProperties.getModel();
                     }
                 } catch (Exception ex) {
-                    log.warn("Spring AI call failed, using rule-based fallback: {}", ex.getMessage());
+                    Throwable root = ex;
+                    while (root.getCause() != null) {
+                        root = root.getCause();
+                    }
+                    log.warn("Spring AI call failed, using rule-based fallback: {} (cause: {})",
+                            ex.getMessage(), root.getMessage());
                 }
             }
 
