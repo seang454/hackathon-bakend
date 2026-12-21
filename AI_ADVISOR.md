@@ -67,6 +67,26 @@ sequenceDiagram
     SVC-->>User: HTTP 200 AiAskResponseDto (answer, modelUsed, sources[])
 ```
 
+### C. Multimodal Crop & Field Photo Diagnosis (`POST /api/v1/ai/ask-image`)
+
+```mermaid
+flowchart LR
+    IMG["Farmer Phone / Browser<br/>Upload Photo (JPEG/PNG/WebP <= 10MB)<br/>+ code + crop + question"] --> VAL["AiAdvisorService<br/>Magic-Byte Check + Plan Quota"]
+    VAL --> LIVE["Live Open Data RAG<br/>DataEF Weather + Open-Meteo Spray/ET0/Flood"]
+    VAL --> VEC["Hybrid PDF RAG (~25 ms)<br/>Ollama nomic-embed-text -> pgvector HNSW"]
+    VAL --> MEDIA["Spring AI ChatClient .media()<br/>Attach Image + Live JSON + PDF Excerpts"]
+    LIVE --> MEDIA
+    VEC --> MEDIA
+    MEDIA --> VIS["gemini-3.5-flash-lite Vision<br/>Visual Disease / Pest / Stress Screening<br/>+ Live Spray Window + Cited PDFs"]
+    VIS --> OUT["HTTP 200 AiAskResponseDto<br/>(modelUsed: gemini:gemini-3.5-flash-lite:vision)"]
+```
+
+**How Photo Identification Works:**
+1. **Upload & Verify:** Checks file size (`<= 10 MB`) and binary magic bytes (`JPEG`, `PNG`, `WebP`) plus daily plan quota.
+2. **Spring AI Multimodal Attachment:** `GeminiClient.generateAnswerWithImage()` attaches raw image bytes via Spring AI `ChatClient` `.media(mimeType, imageResource)` (or OpenAI Vision `image_url` data URI in `openai_compatible` mode).
+3. **Visual Screening (`gemini-3.5-flash-lite`):** Inspects leaf spots, yellowing/chlorosis, lesions, pest damage, dry/cracked soil, or standing floodwater directly from image pixels.
+4. **Cross-Check with Live Data & PDFs:** Combines the visual diagnosis with live local spray windows, irrigation `ET0`, flood risk, and cited Cambodia research PDFs — while stating visual screening limitations honestly.
+
 ---
 
 ## 3. Code Structure (`src/main/java/rupp/co/weather/features/ai/`)
@@ -105,7 +125,7 @@ sequenceDiagram
 AI_ENABLED=true
 AI_PROVIDER=gemini                 # gemini | openai_compatible
 AI_BASE_URL=https://generativelanguage.googleapis.com
-AI_MODEL=gemini-2.5-flash          # or gemini-2.5-flash-lite / gemini-2.5-pro
+AI_MODEL=gemini-3.5-flash-lite     # or gemini-2.5-pro / custom tuned model
 GEMINI_API_KEY=<your-google-ai-studio-key>
 
 # Local / CPU Ollama Embedding Server (nomic-embed-text = 274 MB, 768 dims)
