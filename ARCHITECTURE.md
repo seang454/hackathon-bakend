@@ -22,22 +22,27 @@ flowchart TB
             ADM["admin/<br/>Manual Sync & Status"]
         end
 
-        subgraph Growth["Growth & Engagement"]
+        subgraph Growth["Growth, AI & Billing"]
             AUTH["auth/<br/>Users, JWT, Farm Plots"]
-            ALE["alerts/<br/>Threshold Rules & Active Alerts"]
-            NOT["notification/<br/>Telegram & Web Push"]
-            ANA["analytics/<br/>Trends & Rainfall Summaries"]
+            ALE["alerts/<br/>Threshold Rules & Flood Risk"]
+            NOT["notification/<br/>Telegram Bot & SMTP Email"]
+            ANA["analytics/<br/>Leaderboards & Archive"]
+            AI["ai/<br/>Gemini Grounded Advisor"]
+            BIL["billing/<br/>Bakong KHQR Subscriptions"]
         end
 
-        CACHE[("Caffeine Cache<br/>Locations + Latest Weather")]
+        CB["common/resilience/<br/>CircuitBreaker (dataef, openmeteo, gemini)"]
+        CACHE[("Caffeine Cache<br/>6h Static + 30m Volatile")]
     end
 
-    DB[("PostgreSQL<br/>Locations, Snapshots, Alerts, Users")]
+    DB[("PostgreSQL 17<br/>Flyway V1–V8")]
 
-    subgraph Ext["External Open APIs"]
-        DAEF["DataEF API<br/>Weather, AQI, UV (25 Provinces)"]
-        OM["Open-Meteo API<br/>7-Day Forecast & Soil Data (lat/lng)"]
-        TG["Telegram Bot / Web Push"]
+    subgraph Ext["External APIs"]
+        DAEF["DataEF API<br/>Bulk CSV /file + Weather, AQI, UV"]
+        OM["Open-Meteo API<br/>Forecast, Flood, Marine, Archive"]
+        GEM["Google Gemini API"]
+        BAK["Bakong KHQR (Direct / Relay)"]
+        TG["Telegram Bot / SMTP Email"]
     end
 
     UI -->|REST API /api/v1/...| SEC
@@ -52,13 +57,19 @@ flowchart TB
     ALE --> DB
     AUTH --> DB
     ANA --> DB
+    AI --> DB
+    BIL --> DB
     AGR --> LOC
     AGR --> WEA
     MAP --> LOC
     MAP --> WEA
 
-    WEA -->|"@Scheduled (30m/60m)"| DAEF
-    WEA -->|"@Scheduled (2h) + On-Demand"| OM
+    WEA --> CB
+    AI --> CB
+    CB -->|"@Scheduled (30m/60m)"| DAEF
+    CB -->|"@Scheduled (2h) + On-Demand"| OM
+    CB -->|"Grounded Q&A"| GEM
+    BIL -->|"KHQR MD5 Verify"| BAK
     ALE -->|New Alert| NOT
     NOT --> TG
 ```
@@ -80,13 +91,13 @@ sequenceDiagram
     Note over SCH,EF: Every 30 min (Weather) / 60 min (AQI, UV) — 600ms delay between provinces
     SCH->>EF: GET /realtime-api/weather?province=...
     EF-->>SCH: Current temp, humidity, rain, wind, condition
-    SCH->>DB: Save row to weather_snapshots
+    SCH->>DB: Save row to weather_snapshots (skips unchanged rows)
     SCH->>C: Update latest province weather
     SCH->>SSE: Push live update to open browsers
-    SCH->>AL: Evaluate alert rules (heat, heavy rain, AQI)
-    AL-->>TG: Send Khmer/English alert via Telegram / Web Push
+    SCH->>AL: Evaluate alert rules (heat, heavy rain, AQI — 3h cooldown)
+    AL-->>TG: Send Khmer/English alert via Telegram / SMTP Email
 
-    Note over SCH,OM: Every 2 hours (25 Provinces + 210 Districts)
+    Note over SCH,OM: Every 2 hours (25 Provinces; Districts/Communes/Villages on-demand)
     SCH->>OM: GET /v1/forecast (hourly + 7-day + soil_moisture + ET0)
     OM-->>SCH: Forecast & agricultural JSON
     SCH->>DB: Save forecast_snapshots
@@ -109,17 +120,17 @@ sequenceDiagram
     LOC-->>U: Location details + (lat, lng)
 
     par Load Weather, Map & Farming Advice
-        U->>WEA: GET /api/v1/weather/current?code=...
+        U->>WEA: GET /api/v1/weather/current/{code}
         WEA-->>U: Latest province weather, AQI, UV (from Cache/DB)
     and
-        U->>WEA: GET /api/v1/weather/forecast?code=...
+        U->>WEA: GET /api/v1/weather/forecast/{code}
         WEA-->>U: 48h hourly + 7-day forecast for exact (lat, lng)
     and
         U->>MAP: GET /api/v1/map/boundaries/commune + overlays
-        MAP-->>U: GeoJSON polygons + color-coded temp/rain/AQI
+        MAP-->>U: GeoJSON polygons + color-coded temp/rain/AQI/flood
     and
-        U->>AGR: GET /api/v1/agriculture/advisory?code=...&crop=RICE_WET
-        AGR-->>U: Irrigation advice, 48h spray windows & flood/dry risk
+        U->>AGR: GET /api/v1/agriculture/advisory/{code}?crop=RICE_WET
+        AGR-->>U: Irrigation advice, 48h spray windows & 5-day drying windows
     end
 ```
 

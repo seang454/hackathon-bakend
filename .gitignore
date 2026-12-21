@@ -38,3 +38,8 @@ out/
 
 ### DataEF fetch cache ###
 scripts/.cache/
+
+### Environment secrets ###
+.env
+.env.*
+!.env.example

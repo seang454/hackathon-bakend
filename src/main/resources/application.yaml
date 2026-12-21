@@ -1,3 +1,160 @@
+server:
+  shutdown: graceful
+
 spring:
   application:
     name: weather
+  config:
+    import: optional:file:.env[.properties]
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/weather_db}
+    username: ${SPRING_DATASOURCE_USERNAME:weather}
+    password: ${SPRING_DATASOURCE_PASSWORD:weather}
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          batch_size: 100
+        order_inserts: true
+        order_updates: true
+  flyway:
+    enabled: true
+  cache:
+    type: caffeine
+  docker:
+    compose:
+      lifecycle-management: start_only
+  mail:
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:pengseangsim210@gmail.com}
+    password: ${MAIL_PASSWORD:}
+    properties:
+      mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,caches
+
+app:
+  dataef:
+    base-url: https://data.mef.gov.kh
+    connect-timeout-ms: 5000
+    read-timeout-ms: 15000
+    request-delay-ms: ${DATAEF_REQUEST_DELAY_MS:1800}
+    page-size: 200
+    sync-on-startup: true
+    location-sync-cron: "0 0 3 1 * *"
+    weather-sync-cron: "0 */30 * * * *"
+    aqi-sync-cron: "0 5 * * * *"
+    uv-sync-cron: "0 10 * * * *"
+    forecast-sync-cron: "0 15 */2 * * *"
+    datasets:
+      provinces: pd_66a8603700604c000123e144
+      districts: pd_66a8603800604c000123e145
+      communes: pd_66a8603900604c000123e146
+      villages: pd_66a8603a00604c000123e147
+      province-boundaries: pd_66c2f42249eb6c00013c1383
+      district-boundaries: pd_66c2f6a149eb6c00013c1384
+      commune-boundaries: pd_66c2f89949eb6c00013c1385
+      province-coords:
+        "01": pd_66ab60f1bcc3db0001df6701 # Banteay Meanchey
+        "02": pd_66ab60f2bcc3db0001df6702 # Battambang
+        "03": pd_66ab60f2bcc3db0001df6703 # Kampong Cham
+        "04": pd_66ab60f3bcc3db0001df6704 # Kampong Chhnang
+        "05": pd_66ab60f4bcc3db0001df6705 # Kampong Speu
+        "06": pd_66ab60f5bcc3db0001df6706 # Kampong Thom
+        "07": pd_66ab60f5bcc3db0001df6707 # Kampot
+        "08": pd_66ab60f6bcc3db0001df6708 # Kandal
+        "09": pd_66ab60f8bcc3db0001df670a # Koh Kong
+        "10": pd_66ab60f8bcc3db0001df670b # Kratie
+        "11": pd_66ab60f9bcc3db0001df670c # Mondulkiri
+        "12": pd_66ab60fbbcc3db0001df670f # Phnom Penh
+        "13": pd_66ab60fcbcc3db0001df6710 # Preah Vihear
+        "14": pd_66ab60fdbcc3db0001df6711 # Prey Veng
+        "15": pd_66ab60febcc3db0001df6712 # Pursat
+        "16": pd_66ab60febcc3db0001df6713 # Ratanakiri
+        "17": pd_66ab60ffbcc3db0001df6714 # Siem Reap
+        "18": pd_66ab6100bcc3db0001df6715 # Sihanoukville
+        "19": pd_66ab6100bcc3db0001df6716 # Stung Treng
+        "20": pd_66ab6101bcc3db0001df6717 # Svay Rieng
+        "21": pd_66ab6102bcc3db0001df6718 # Takeo
+        "22": pd_66ab60fabcc3db0001df670d # Oddar Meanchey
+        "23": pd_66ab60f7bcc3db0001df6709 # Kep
+        "24": pd_66ab60fbbcc3db0001df670e # Pailin
+        "25": pd_66ab6103bcc3db0001df6719 # Tboung Khmum
+
+  open-meteo:
+    forecast-url: https://api.open-meteo.com
+    air-quality-url: https://air-quality-api.open-meteo.com
+    flood-url: https://flood-api.open-meteo.com
+    marine-url: https://marine-api.open-meteo.com
+    archive-url: https://archive-api.open-meteo.com
+    timezone: Asia/Phnom_Penh
+    connect-timeout-ms: 5000
+    read-timeout-ms: 15000
+
+  odc:
+    base-url: https://data.opendevelopmentcambodia.net/api/3/action
+
+  telegram:
+    enabled: ${TELEGRAM_ENABLED:false}
+    base-url: https://api.telegram.org
+    bot-token: ${TELEGRAM_BOT_TOKEN:}
+
+  mail:
+    enabled: ${MAIL_ENABLED:false}
+    from-address: ${MAIL_FROM:no-reply@cambodia-weather.local}
+    from-name: ${MAIL_FROM_NAME:Cambodia Weather & Agriculture}
+
+  billing:
+    bakong:
+      enabled: ${BAKONG_ENABLED:false}
+      mode: ${BAKONG_MODE:direct} # direct | proxy
+      direct-url: ${BAKONG_DIRECT_URL:https://api-bakong.nbc.gov.kh}
+      proxy-url: ${BAKONG_PROXY_URL:}
+      proxy-api-key: ${BAKONG_PROXY_API_KEY:}
+      gateway-url: ${BAKONG_GATEWAY_URL:https://bakong-relay.seang.shop}
+      gateway-secret: ${BAKONG_GATEWAY_SECRET:}
+      relay-key: ${BAKONG_RELAY_KEY:}
+      nbc-api-mode: ${BAKONG_NBC_API_MODE:true}
+      token: ${BAKONG_TOKEN:}
+      account-id: ${BAKONG_ACCOUNT_ID:sim_pengseang@aclb}
+      merchant-name: ${BAKONG_MERCHANT_NAME:Cambodia Weather}
+      merchant-city: ${BAKONG_MERCHANT_CITY:Phnom Penh}
+      currency: ${BAKONG_CURRENCY:USD}
+      qr-expiration-minutes: ${BAKONG_QR_EXPIRATION_MINUTES:5}
+      payment-pending-window-minutes: ${BAKONG_PAYMENT_PENDING_WINDOW_MINUTES:1440}
+      poll-interval-ms: ${BAKONG_POLL_INTERVAL_MS:3000}
+      test-mode: ${BAKONG_TEST_MODE:false}
+      test-price: ${BAKONG_TEST_PRICE:0.01}
+      mock-mode: ${BAKONG_MOCK_MODE:true}
+
+  ai:
+    enabled: ${AI_ENABLED:false}
+    base-url: https://generativelanguage.googleapis.com
+    api-key: ${GEMINI_API_KEY:}
+    model: gemini-2.5-flash
+
+  security:
+    jwt:
+      secret: ${JWT_SECRET:change-this-secret-key-in-production-min-32-chars}
+      expiration-ms: 86400000
+    cors:
+      allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173}
+    rate-limit:
+      enabled: ${RATE_LIMIT_ENABLED:true}
+      requests-per-minute: ${RATE_LIMIT_PER_MINUTE:120}
+      strict-requests-per-minute: ${RATE_LIMIT_STRICT_PER_MINUTE:20}
+      trust-proxy-headers: ${TRUST_PROXY_HEADERS:false}

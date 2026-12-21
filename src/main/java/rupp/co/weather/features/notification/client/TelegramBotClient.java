@@ -1,0 +1,38 @@
+package rupp.co.weather.features.notification.client;
+
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
+import org.springframework.stereotype.Component;
+import org.springframework.web.client.RestClient;
+import rupp.co.weather.features.notification.config.TelegramProperties;
+
+import java.util.Map;
+
+/**
+ * Sends alert messages via Telegram Bot API (POST /bot{token}/sendMessage).
+ */
+@Slf4j
+@Component
+@RequiredArgsConstructor
+public class TelegramBotClient {
+
+    private final RestClient externalRestClient;
+    private final TelegramProperties properties;
+
+    public boolean sendMessage(String chatId, String text) {
+        if (!properties.isEnabled() || properties.getBotToken() == null || properties.getBotToken().isBlank()) {
+            log.info("Telegram disabled or bot token empty — skipping send to chatId={}", chatId);
+            return false;
+        }
+        String url = properties.getBaseUrl() + "/bot" + properties.getBotToken() + "/sendMessage";
+        externalRestClient
+                .post()
+                .uri(url)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of("chat_id", chatId, "text", text))
+                .retrieve()
+                .toBodilessEntity();
+        return true;
+    }
+}

@@ -44,15 +44,16 @@ dependencies {
 
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.boot:spring-boot-starter-actuator'
-    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:<version for Boot 4>'
+    implementation 'org.springframework.boot:spring-boot-starter-mail'
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springdoc:springdoc-openapi-starter-webmvc-ui:3.0.0'
 
     developmentOnly 'org.springframework.boot:spring-boot-docker-compose'
     testImplementation 'org.springframework.boot:spring-boot-testcontainers'
-    testImplementation 'org.testcontainers:postgresql'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
 }
 ```
-
-> **Note:** Replace `<version for Boot 4>` with a springdoc-openapi release that supports Spring Boot 4 before building.
 
 ## Monolith production setup
 
@@ -67,10 +68,10 @@ For a single-server monolith (**one Spring Boot app, one PostgreSQL database, on
 | Cache | **Caffeine** (in memory) | A shared cache across servers |
 | Scheduled jobs | Plain `@Scheduled` | **ShedLock** (not needed on one server) |
 | Real-time | `SseEmitter` | Redis Pub/Sub, a message broker |
-| Resilience | `RestClient` connect/read timeouts + `@Retryable` + fallback to the last saved data | **Resilience4j** (optional; built-in retry + fallback is enough at this size) |
-| Security | **Spring Security** for admin endpoints (import/refresh) and Actuator | — |
-| Rate limiting | At **Cloudflare** (free) | **Bucket4j** in code |
-| Secrets and config | Spring profiles (`dev` / `prod`) + **environment variables** | — |
+| Resilience | `RestClient` connect/read timeouts + retry with `Retry-After` + built-in `CircuitBreaker` (`common/resilience/`) + `stale: true` DB fallback | Heavy external **Resilience4j** (not needed at single-server scale) |
+| Security | **Spring Security (HS256 JWT + BCrypt)** for user-scoped routes, admin endpoints, and Actuator | — |
+| Rate limiting | Built-in Caffeine **`RateLimitFilter`** (`120/min` general, `20/min` strict) + optional **Cloudflare** at the edge | Distributed **Bucket4j + Redis** |
+| Secrets and config | Local `.env` (gitignored, imported via `spring.config.import`) + **platform environment variables** in production | HashiCorp Vault (overkill for single server) |
 | Error responses | `@RestControllerAdvice` returning **`ProblemDetail`** | — |
 | API versioning & CORS | `/api/v1/...` + allow only your frontend domain | — |
 | Health & deploys | Actuator liveness/readiness probes + `server.shutdown=graceful` | — |
@@ -114,7 +115,7 @@ implementation 'io.sentry:sentry-spring-boot-starter-jakarta:<version>'
 
 ## Suggested project layout (Feature + MVC)
 
-Following your `common` / `config` / `features` package convention, with **9 feature packages** organized using MVC (`controller`, `domain` / `dto`, `repository`, `service`):
+Following your `common` / `config` / `features` package convention, with **11 feature packages** organized using MVC (`controller`, `domain` / `dto`, `repository`, `service`):
 
 ### Feature overview
 
@@ -122,24 +123,26 @@ See [FEATURES.md](FEATURES.md) for the full breakdown (tables, endpoints, and co
 
 | Phase | Feature | Responsibility |
 | :--- | :--- | :--- |
-| **MVP** | `location/` | Provinces, districts, communes, villages, Khmer/English search, GPS nearest-location lookup, and importing `cambodia-locations.json` |
+| **MVP** | `location/` | Provinces, districts, communes, villages, Khmer/English search, GPS nearest-location lookup, and automatic DataEF `/file` bulk CSV sync (with `/json` fallback) |
 | **MVP** | `weather/` | Current weather, AQI, UV (DataEF), hourly/7-day forecasts & soil/rain metrics (Open-Meteo), historical snapshots, `@Scheduled` fetchers, and SSE live updates |
-| **MVP** | `map/` | Simplified Province / District / Commune GeoJSON boundaries and temperature/AQI/rainfall map overlay data for Leaflet |
-| **MVP** | `admin/` | Manual data refresh/re-import triggers, scheduler status, and system health/stats endpoints (protected by Spring Security) |
-| **Core / Stand-out** | `agriculture/` | Commune/village farming advisories (rice, cassava, vegetables): irrigation need, pesticide/fertilizer spraying windows, flood/dry-spell risk, and soil moisture/evapotranspiration insights |
-| **Growth** | `alerts/` | Threshold rules (heavy rain, extreme heat, unhealthy AQI/UV, crop flood/drought risk) evaluated after each scheduled fetch |
-| **Growth** | `notification/` | Delivery channels (Web Push, Telegram bot, in-app/SSE alerts) and user subscription preferences |
-| **Growth** | `analytics/` | Aggregated trends (weekly/monthly rainfall, province temperature comparisons, seasonal farming summaries) |
-| **Growth** | `auth/` | User accounts / JWT for saved favorite locations, farm plots, custom alert subscriptions, and admin login |
+| **MVP** | `map/` | Simplified Province / District / Commune GeoJSON boundaries and temperature/AQI/rainfall/flood map overlay data for Leaflet |
+| **MVP** | `admin/` | Manual data refresh/sync triggers, circuit breaker status, SSE count, and system health/stats endpoints (`ROLE_ADMIN`) |
+| **Core / Stand-out** | `agriculture/` | Commune/village farming advisories (rice, cassava, vegetables, corn, pepper): irrigation need, 48h spraying windows, 5-day solar drying windows, flood/dry-spell risk |
+| **Growth** | `alerts/` | Threshold rules (heavy rain, extreme heat, unhealthy AQI/UV, Mekong/Tonle Sap flood risk) evaluated after each scheduled fetch with 3h cooldowns |
+| **Growth** | `notification/` | Delivery channels (**Telegram Bot**, **SMTP Email**) and per-user subscription preferences + delivery logs |
+| **Growth** | `analytics/` | Aggregated trends (province leaderboards, side-by-side compare, Open-Meteo `/archive` historical climate comparison) |
+| **Growth** | `auth/` | User accounts, HS256 JWT login, plan-limited saved favorite locations/farm plots, and admin roles |
+| **AI & SaaS** | `ai/` | Google Gemini AI Weather & Farming Advisor grounded in live PostgreSQL weather/agriculture data with daily tier quotas |
+| **AI & SaaS** | `billing/` | `FREE` / `PRO_FARM` / `BUSINESS` subscriptions & **Bakong KHQR** payments (`direct`, Cambodia `proxy`/relay, `test-mode`, `mock-mode`) |
 
 ### Folder structure
 
 ```
 src/main/java/rupp/co/weather
 ├── common/
-│   ├── domain/                  BaseEntity, shared enums/value objects
+│   ├── cleaning/                DataCleaner, DataQualityReport (DMS→lat/lng, bounds, zero-padding, dedup)
 │   ├── exceptions/              ApiException, GlobalExceptionHandler (ProblemDetail)
-│   └── repository/              Shared repository helpers (if needed)
+│   └── resilience/              CircuitBreaker, CircuitBreakerRegistry (dataef, openmeteo, gemini)
 ├── config/
 │   ├── ratelimit/               Rate-limit filter/config (if enabled in-app)
 │   ├── security/                SecurityConfig, JWT / admin endpoint protection
@@ -149,11 +152,13 @@ src/main/java/rupp/co/weather
 │   └── SchedulingConfig.java    @Scheduled & async/virtual-thread executor config
 └── features/
     ├── location/                Cambodia admin hierarchy (Province → District → Commune → Village)
+    │   ├── client/              DataEfLocationClient (RestClient calls to DataEF location & coord APIs)
     │   ├── controller/          LocationController
     │   ├── domain/              Province, District, Commune, Village
     │   ├── dto/                 ProvinceDto, DistrictDto, CommuneDto, VillageDto
     │   ├── repository/          ProvinceRepository, DistrictRepository, CommuneRepository, VillageRepository
-    │   └── service/             LocationService, LocationImportService
+    │   ├── scheduler/           LocationScheduler (startup + monthly @Scheduled DataEF sync)
+    │   └── service/             LocationService, LocationSyncService
     ├── weather/                 Current weather, AQI, UV, forecast, history & SSE
     │   ├── config/              DataEfProperties, OpenMeteoProperties
     │   ├── client/              DataEfClient, OpenMeteoClient (RestClient calls)
@@ -179,12 +184,12 @@ src/main/java/rupp/co/weather
     │   ├── dto/                 AlertRuleDto, WeatherAlertDto
     │   ├── repository/          AlertRuleRepository, WeatherAlertRepository
     │   └── service/             AlertEvaluationService, AlertService
-    ├── notification/            Web Push, Telegram bot & notification delivery
-    │   ├── config/              TelegramProperties, WebPushProperties
-    │   ├── client/              TelegramBotClient, WebPushClient
+    ├── notification/            Telegram Bot, SMTP Email & notification delivery
+    │   ├── config/              TelegramProperties, MailProperties
+    │   ├── client/              TelegramBotClient
     │   ├── controller/          NotificationController
     │   ├── domain/              NotificationSubscription, NotificationLog
-    │   ├── dto/                 SubscriptionRequestDto, NotificationDto
+    │   ├── dto/                 SubscriptionRequestDto, NotificationSubscriptionDto, NotificationLogDto
     │   ├── repository/          NotificationSubscriptionRepository, NotificationLogRepository
     │   └── service/             NotificationService
     ├── analytics/               Aggregated weather/rainfall trends & comparisons
@@ -197,10 +202,26 @@ src/main/java/rupp/co/weather
     │   ├── dto/                 LoginRequestDto, RegisterRequestDto, AuthResponseDto
     │   ├── repository/          UserRepository, FavoriteLocationRepository
     │   └── service/             AuthService, JwtService
-    └── admin/                   Manual refresh / re-import & operational endpoints
-        ├── controller/          AdminController
-        ├── dto/                 ImportStatusDto, RefreshResultDto
-        └── service/             AdminService
+    ├── admin/                   Manual refresh / re-sync & operational endpoints
+    │   ├── controller/          AdminController
+    │   ├── dto/                 ImportStatusDto, RefreshResultDto
+    │   └── service/             AdminService
+    ├── ai/                      AI Weather & Farming Advisor (Khmer/English LLM grounded in DB)
+    │   ├── config/              AiProperties
+    │   ├── client/              GeminiClient (RestClient)
+    │   ├── controller/          AiAdvisorController
+    │   ├── domain/              AiConversation, AiMessage
+    │   ├── dto/                 AiAskRequestDto, AiAskResponseDto
+    │   ├── repository/          AiConversationRepository, AiMessageRepository
+    │   └── service/             AiAdvisorService
+    └── billing/                 Paid tiers (FREE / PRO_FARM / BUSINESS) & Bakong KHQR
+        ├── config/              BakongProperties (direct, proxy/relay, test-mode, mock-mode)
+        ├── client/              BakongClient (EMVCo CRC-16 KHQR generator + MD5 verify)
+        ├── controller/          BillingController
+        ├── domain/              SubscriptionPlan, UserSubscription, PaymentTransaction
+        ├── dto/                 PlanDto, CheckoutRequestDto, CheckoutResponseDto, SubscriptionStatusDto
+        ├── repository/          SubscriptionPlanRepository, UserSubscriptionRepository, PaymentTransactionRepository
+        └── service/             BillingService
 
 src/main/resources/templates     (Views if using Thymeleaf)
 ├── location/                    Location explorer / search fragments
@@ -245,11 +266,27 @@ src/main/resources/templates     (Views if using Thymeleaf)
   * District Boundaries: `GET /api/v1/public-datasets/pd_66c2f6a149eb6c00013c1384/map-data`
   * Commune Boundaries: `GET /api/v1/public-datasets/pd_66c2f89949eb6c00013c1385/map-data`
 
-### 2. Open-Meteo Endpoints (`https://api.open-meteo.com`)
+### 2. Open-Meteo Endpoints (`https://*.open-meteo.com`)
 
-* **Hourly & 7-Day Forecast + Agricultural Soil/ET0 Data (by `lat`/`lng`):**
-  ```http
-  GET /v1/forecast?latitude={lat}&longitude={lng}&hourly=temperature_2m,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,soil_temperature_0cm,soil_moisture_0_to_1cm&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration,uv_index_max&timezone=Asia%2FPhnom_Penh
+* **Hourly & 7-Day Weather + Agriculture (Soil Moisture, ET0, VPD & Daylight):**
+  ```text
+  https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lng}&hourly=temperature_2m,apparent_temperature,relative_humidity_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,soil_temperature_0cm,soil_moisture_0_to_1cm,soil_moisture_3_to_9cm,vapour_pressure_deficit&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,et0_fao_evapotranspiration,uv_index_max,sunrise,sunset,daylight_duration&timezone=Asia%2FPhnom_Penh
+  ```
+* **Historical Weather / Archive API (past years for `analytics/` rainfall & temperature trends):**
+  ```text
+  https://archive-api.open-meteo.com/v1/archive?latitude={lat}&longitude={lng}&start_date=2025-01-01&end_date=2025-12-31&daily=temperature_2m_max,temperature_2m_min,precipitation_sum&timezone=Asia%2FPhnom_Penh
+  ```
+* **Flood / River Discharge API (GloFAS — Mekong/Tonle Sap flood alerts):**
+  ```text
+  https://flood-api.open-meteo.com/v1/flood?latitude={lat}&longitude={lng}&daily=river_discharge
+  ```
+* **Air Quality & UV Forecast API (CAMS — commune/village-level PM2.5/PM10/AQI/UV fallback):**
+  ```text
+  https://air-quality-api.open-meteo.com/v1/air-quality?latitude={lat}&longitude={lng}&hourly=pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,ozone,uv_index&timezone=Asia%2FPhnom_Penh
+  ```
+* **Marine Weather API (coastal wave height for Sihanoukville, Kampot, Kep & Koh Kong):**
+  ```text
+  https://marine-api.open-meteo.com/v1/marine?latitude={lat}&longitude={lng}&hourly=wave_height
   ```
 
 ### 3. Telegram Bot API (`https://api.telegram.org`) *(Growth / `notification/`)*
