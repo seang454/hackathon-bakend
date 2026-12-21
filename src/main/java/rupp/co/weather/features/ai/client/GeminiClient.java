@@ -4,14 +4,17 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.core.io.ByteArrayResource;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.client.RestClient;
 import rupp.co.weather.common.resilience.CircuitBreakerRegistry;
 import rupp.co.weather.features.ai.config.AiProperties;
 import tools.jackson.databind.JsonNode;
 
+import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 
@@ -37,36 +40,62 @@ public class GeminiClient {
 
     public String generateAnswer(String systemPrompt, String userPrompt) {
         if (properties.isOpenAiCompatible()) {
-            return callOpenAiCompatible(systemPrompt, userPrompt);
+            return callOpenAiCompatible(systemPrompt, userPrompt, null, null);
         }
-        return callSpringAiGemini(systemPrompt, userPrompt);
+        return callSpringAiGemini(systemPrompt, userPrompt, null, null);
     }
 
-    private String callSpringAiGemini(String systemPrompt, String userPrompt) {
+    public String generateAnswerWithImage(String systemPrompt, String userPrompt, byte[] imageBytes, String mimeType) {
+        if (properties.isOpenAiCompatible()) {
+            return callOpenAiCompatible(systemPrompt, userPrompt, imageBytes, mimeType);
+        }
+        return callSpringAiGemini(systemPrompt, userPrompt, imageBytes, mimeType);
+    }
+
+    private String callSpringAiGemini(String systemPrompt, String userPrompt, byte[] imageBytes, String mimeType) {
         ChatClient.Builder builder = chatClientBuilderProvider.getIfAvailable();
         if (builder == null) {
             log.warn("Spring AI ChatClient.Builder bean is not available — falling back");
             return null;
         }
         ChatClient chatClient = builder.build();
-        return circuitBreakerRegistry.getOrCreate("gemini").execute(() ->
-                chatClient.prompt()
+        return circuitBreakerRegistry.getOrCreate("gemini").execute(() -> {
+            if (imageBytes != null && imageBytes.length > 0 && mimeType != null) {
+                return chatClient.prompt()
                         .system(systemPrompt)
-                        .user(userPrompt)
+                        .user(u -> u.text(userPrompt)
+                                .media(MimeTypeUtils.parseMimeType(mimeType), new ByteArrayResource(imageBytes)))
                         .call()
-                        .content()
-        );
+                        .content();
+            }
+            return chatClient.prompt()
+                    .system(systemPrompt)
+                    .user(userPrompt)
+                    .call()
+                    .content();
+        });
     }
 
-    private String callOpenAiCompatible(String systemPrompt, String userPrompt) {
+    private String callOpenAiCompatible(String systemPrompt, String userPrompt, byte[] imageBytes, String mimeType) {
         String base = properties.getBaseUrl().replaceAll("/+$", "");
         String url = base.endsWith("/chat/completions") ? base : (base + "/chat/completions");
+
+        Object userContent;
+        if (imageBytes != null && imageBytes.length > 0 && mimeType != null) {
+            String dataUrl = "data:" + mimeType + ";base64," + Base64.getEncoder().encodeToString(imageBytes);
+            userContent = List.of(
+                    Map.of("type", "text", "text", userPrompt),
+                    Map.of("type", "image_url", "image_url", Map.of("url", dataUrl))
+            );
+        } else {
+            userContent = userPrompt;
+        }
 
         Map<String, Object> body = Map.of(
                 "model", properties.getModel(),
                 "messages", List.of(
                         Map.of("role", "system", "content", systemPrompt),
-                        Map.of("role", "user", "content", userPrompt)
+                        Map.of("role", "user", "content", userContent)
                 ),
                 "temperature", 0.3
         );

@@ -89,6 +89,7 @@ sequenceDiagram
 | Method & Path | Access | Purpose |
 | :--- | :--- | :--- |
 | `POST /api/v1/ai/ask` | Public / JWT | Ask Khmer/English weather & farming questions (returns `answer`, `modelUsed`, `sources[]`). |
+| `POST /api/v1/ai/ask-image` | Public / JWT | Multimodal crop/leaf/soil/field photo upload (`multipart/form-data`: `image` JPEG/PNG/WebP ≤ 10 MB, `code`, `crop`, `question`) for visual disease/stress diagnosis + live spray/weather advice + PDF citations. |
 | `GET /api/v1/ai/history` | Authenticated | Last 20 conversations owned by the logged-in user. |
 | `POST /api/v1/ai/documents` | `ROLE_ADMIN` | Upload a PDF (`multipart/form-data`: `file`, `title`, `category`, `cropCode`) → MinIO + `pgvector`. |
 | `POST /api/v1/ai/documents/sync-minio` | `ROLE_ADMIN` | Manually trigger MinIO → `pgvector` sync for PDFs dropped directly into MinIO (e.g. by a Python scraper). Also runs automatically every 15 min via `KnowledgeSyncScheduler`. |
