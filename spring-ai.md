@@ -389,6 +389,37 @@ static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("pgvector/pgv
 
 ---
 
+## 9. Practical Architecture & Q&A Summary
+
+### 9.1 The 3 Layers of Spring AI in Production (Not Just a Prompt Wrapper)
+
+| Layer | Share | What It Does | Example in Our Platform |
+| :--- | :---: | :--- | :--- |
+| **1. Customize Prompt & Response** | ~30% | Control tone, language (pure Khmer), rules, guardrails, JSON format, and `temperature`. | `SYSTEM_PROMPT`, `temperature: 0.3`, pure Khmer rule, off-topic refusal, plain-text units |
+| **2. Connect YOUR Data & PDFs** | ~40% | **RAG (`VectorStore` + `EmbeddingModel` + ETL)** + live API/DB injection so the AI answers from real facts instead of guessing. | Live **DataEF + Open-Meteo + Flood JSON** + **35+ Cambodia PDFs** in PostgreSQL `pgvector` with page citations |
+| **3. Take Actions & Run Safely** | ~30% | **Multimodal vision**, **live SSE streaming**, **`@Tool` / MCP**, provider switching, quotas, circuit breakers, and observability. | Crop photo diagnosis (`1024px`), live SSE `/ask-stream`, `AI_PROVIDER` switch, Bakong plan quotas, `"gemini"` circuit breaker |
+
+### 9.2 Five Ways to Customize How the AI Responds
+1. **Tone, Style & Rules:** Edit `SYSTEM_PROMPT` in `AiAdvisorService.java` (e.g., bullet points, farmer-friendly Khmer, greetings, strict domain rules).
+2. **Custom Knowledge:** Upload your own PDFs (MAFF guides, company SOPs, FAQs) to MinIO or `POST /api/v1/ai/documents` — cited automatically without retraining.
+3. **Creativity vs. Factual Strictness:** Adjust `temperature` in `application.yaml` (`0.1–0.3` factual, `0.7` conversational).
+4. **Structured Response Format:** Return Markdown for chat bubbles or strict JSON DTOs via `.entity(MyDto.class)` for UI cards/badges.
+5. **Per-Plan / Per-User Behavior:** Vary detail level or language dynamically based on `SubscriptionPlan` (`FREE` / `PRO_FARM` / `BUSINESS`) and `user.preferredLang`.
+
+### 9.3 What Is a "Chunk"?
+- **PDF Chunk (ETL / `pgvector`):** A small ~500-token paragraph split from a long PDF by `TokenTextSplitter` so `pgvector` retrieves only the top 4 exact paragraphs instead of sending a whole 50-page book to Gemini.
+- **Stream Chunk (SSE `/ask-stream`):** A few words sent live (`event: chunk` → `{"text": "..."}`) every ~50–100 ms so users read immediately while Gemini finishes writing.
+
+### 9.4 Hybrid Dual-RAG vs. Training / Fine-Tuning Your Own Model
+- **Why Hybrid Dual-RAG is the right standard here:** Live weather, soil moisture, and flood risk change every hour, and new research PDFs arrive continuously. A custom trained model is frozen at training time, cannot know today's Battambang rainfall, struggles to cite exact PDF pages, and requires expensive 24/7 GPU servers.
+- **Future-proofed:** Setting `AI_PROVIDER=openai_compatible` in `.env` lets our platform plug in a custom fine-tuned Khmer LLM later (still backed by live data + `pgvector` RAG) with **zero code changes**.
+
+### 9.5 Inside Spring AI vs. Outside Systems
+- **Inside Spring AI:** Chat LLMs, Multimodal Vision/Audio, Embeddings, `VectorStore`, ETL Readers/Splitters, Advisors/Memory, Structured Output, Streaming, Observability, and Evaluators.
+- **Outside Spring AI (via Spring Boot + `@Tool` / MCP):** Connects AI reasoning to live government/open APIs (**DataEF**, **Open-Meteo**), relational databases (**PostgreSQL**), messaging (**Telegram Bot**, **SMTP Email**), payments (**Bakong KHQR**), object storage (**MinIO** + Python scrapers), IoT field sensors, and external MCP servers.
+
+---
+
 ## Related Project Documentation
 - [AI_ADVISOR.md](AI_ADVISOR.md) — Exact Hybrid Dual-RAG architecture, MinIO 15m auto-sync, and `nomic-embed-text` vs Chat LLM comparison
 - [DATA_MODEL.md](DATA_MODEL.md) — Full 22-table ERD & Data Dictionary
