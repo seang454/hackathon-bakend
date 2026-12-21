@@ -17,17 +17,17 @@ Powered by **Spring AI `2.0.0` Hybrid RAG** (`spring-ai-starter-model-google-gen
 
 ## 2. End-to-End Flow Diagrams
 
-### A. Admin PDF Knowledge Base Ingestion (`POST /api/v1/ai/documents`)
+### A. PDF Knowledge Base Ingestion (Admin Upload OR Python Scraper → MinIO 15m Auto-Sync)
 
 ```mermaid
 flowchart LR
-    ADM["Admin (ROLE_ADMIN)<br/>Upload PDF (<= 25MB)"] --> CTL["KnowledgeDocumentController<br/>POST /api/v1/ai/documents"]
-    CTL --> MINIO[("MinIO Object Storage<br/>bucket: weather-knowledge")]
-    CTL --> PDF["Spring AI<br/>PagePdfDocumentReader"]
+    ADM["Admin (ROLE_ADMIN)<br/>POST /api/v1/ai/documents"] --> MINIO[("MinIO Object Storage<br/>bucket: weather-knowledge")]
+    PY["Python Scraper<br/>(World Bank, HDX, ODC, OpenAlex)"] --> MINIO
+    MINIO -->|"ETag Check (15m Scheduler<br/>or /sync-minio)"| PDF["Spring AI<br/>PagePdfDocumentReader"]
     PDF --> SPLIT["Spring AI<br/>TokenTextSplitter"]
-    SPLIT --> EMB["Spring AI EmbeddingModel<br/>(text-embedding-004)"]
-    EMB --> PGV[("PostgreSQL pgvector<br/>vector_store (HNSW 768d)")]
-    CTL --> META[("PostgreSQL<br/>knowledge_documents")]
+    SPLIT --> EMB["Ollama Local / CPU<br/>nomic-embed-text ($0, 768d)"]
+    EMB --> PGV[("PostgreSQL pgvector<br/>vector_store (HNSW Cosine)")]
+    PDF --> META[("PostgreSQL<br/>knowledge_documents")]
 ```
 
 ### B. User Dual-RAG Q&A (`POST /api/v1/ai/ask`)
@@ -50,9 +50,9 @@ sequenceDiagram
     par 2a. Live Data RAG
         SVC->>APP: Fetch Location + DataEF Weather + Open-Meteo Farming + Flood
         APP-->>SVC: LIVE CONTEXT JSON
-    and 2b. PDF Knowledge Base RAG
-        SVC->>PGV: similaritySearch(topK=4, threshold=0.55)
-        PGV-->>SVC: Top matching PDF chunks + page numbers
+    and 2b. Hybrid PDF RAG (~25 ms total)
+        SVC->>PGV: Embed question via Ollama nomic-embed-text (~15 ms)<br/>+ HNSW similaritySearch(topK=4, threshold=0.55) (~10 ms)
+        PGV-->>SVC: Top 4 matching PDF chunks + page numbers
     end
 
     Note over SVC: 3. Combine SYSTEM_PROMPT + LIVE CONTEXT + PDF EXCERPTS + <user_question>
