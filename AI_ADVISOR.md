@@ -67,25 +67,25 @@ sequenceDiagram
     SVC-->>User: HTTP 200 AiAskResponseDto (answer, modelUsed, sources[])
 ```
 
-### C. Multimodal Crop & Field Photo Diagnosis (`POST /api/v1/ai/ask-image`)
+### C. Multimodal Crop & Field Photo Diagnosis (`POST /api/v1/ai/ask` & `/ask-stream` with optional `image`)
 
 ```mermaid
 flowchart LR
-    IMG["Farmer Phone / Browser<br/>Upload Photo (JPEG/PNG/WebP <= 10MB)<br/>+ code + crop + question"] --> VAL["AiAdvisorService<br/>Magic-Byte Check + Plan Quota"]
+    IMG["Farmer Phone / Browser<br/>Type question and/or upload photo<br/>(JPEG/PNG/WebP <= 10MB; code & crop optional)"] --> VAL["AiAdvisorService<br/>Magic-Byte Check + 1024px Compress<br/>+ Dynamic Province/Crop Auto-Detect + Plan Quota"]
     VAL --> LIVE["Live Open Data RAG<br/>DataEF Weather + Open-Meteo Spray/ET0/Flood"]
     VAL --> VEC["Hybrid PDF RAG (~25 ms)<br/>Ollama nomic-embed-text -> pgvector HNSW"]
-    VAL --> MEDIA["Spring AI ChatClient .media()<br/>Attach Image + Live JSON + PDF Excerpts"]
+    VAL --> MEDIA["Gemini Multimodal Input<br/>Attach Image + Live JSON + PDF Excerpts"]
     LIVE --> MEDIA
     VEC --> MEDIA
     MEDIA --> VIS["gemini-3.5-flash-lite Vision<br/>Visual Disease / Pest / Stress Screening<br/>+ Live Spray Window + Cited PDFs"]
-    VIS --> OUT["HTTP 200 AiAskResponseDto<br/>(modelUsed: gemini:gemini-3.5-flash-lite:vision)"]
+    VIS --> OUT["JSON (/ask) OR Live SSE (/ask-stream)<br/>(modelUsed: gemini:gemini-3.5-flash-lite:vision)"]
 ```
 
-**How Photo Identification Works:**
-1. **Upload, Verify & Auto-Compress:** Checks file size (`<= 10 MB`), binary magic bytes (`JPEG`, `PNG`, `WebP`), and daily plan quota (shared with `/ai/ask`: `FREE: 5`, `PRO_FARM: 100`, `BUSINESS: 1,000/day`). Oversized JPEG/PNG photos (`> 250 KB`) are automatically resized in memory to max `1024px` (`82%` quality JPEG) using built-in Java `ImageIO` for fast, low-bandwidth Gemini Vision calls with zero temp files on disk.
-2. **Spring AI Multimodal Attachment:** `GeminiClient.generateAnswerWithImage()` attaches raw image bytes via Spring AI `ChatClient` `.media(mimeType, imageResource)` (or OpenAI Vision `image_url` data URI in `openai_compatible` mode).
-3. **Visual Screening (`gemini-3.5-flash-lite`):** Inspects leaf spots, yellowing/chlorosis, lesions, pest damage, dry/cracked soil, or standing floodwater directly from image pixels.
-4. **Cross-Check with Live Data & PDFs:** Combines the visual diagnosis with live local spray windows, irrigation `ET0`, flood risk, and cited Cambodia research PDFs — while stating visual screening limitations honestly.
+**How Photo Identification & Dynamic Chat Work:**
+1. **Zero-Friction Input:** `code` and `crop` are **optional**. If omitted, `AiAdvisorService` dynamically scans all 25 provinces and 6 crop profiles in Khmer/English directly from PostgreSQL — or politely asks which province if live weather is requested without a location.
+2. **Upload, Verify & Auto-Compress:** Checks file size (`<= 10 MB`), binary magic bytes (`JPEG`, `PNG`, `WebP`), and daily plan quota (`FREE: 5`, `PRO_FARM: 100`, `BUSINESS: 1,000/day`). Oversized JPEG/PNG photos (`> 250 KB`) are automatically resized in memory to max `1024px` (`82%` quality JPEG) using built-in Java `ImageIO` with zero temp files on disk.
+3. **Multimodal Attachment + Live Streaming:** `POST /api/v1/ai/ask` uses Spring AI `ChatClient` `.media(...)` (joining all multi-part `Generation` results); `POST /api/v1/ai/ask-stream` calls Gemini's native `:streamGenerateContent?alt=sse` directly via JDK `HttpClient` so every token streams live (`meta` → `chunk` → `done`) with zero buffering.
+4. **Cross-Check with Live Data & PDFs:** Combines visual diagnosis with live local spray windows, irrigation `ET0`, flood risk, and cited Cambodia research PDFs — while stating visual screening limitations honestly.
 
 ---
 
@@ -94,13 +94,13 @@ flowchart LR
 | Component | Responsibility |
 | :--- | :--- |
 | `config/AiProperties.java` | Binds `app.ai.*` (`enabled`, `provider`, `baseUrl`, `apiKey`, `model`, `embeddingModel`, `ragTopK`, `ragSimilarityThreshold`). |
-| `config/MinioProperties.java` | Binds `app.storage.minio.*` (`enabled`, `endpoint`, `accessKey`, `secretKey`, `bucket`). |
-| `client/GeminiClient.java` | Uses official **Spring AI `ChatClient`** for `provider=gemini`, or OpenAI-compatible `/chat/completions` for `provider=openai_compatible`, protected by `"gemini"` `CircuitBreaker`. |
-| `service/MinioStorageService.java` | Stores & deletes original PDFs in MinIO (gracefully no-ops when `MINIO_ENABLED=false`). |
-| `service/KnowledgeIngestionService.java` | Official Spring AI ETL (`PagePdfDocumentReader` → `TokenTextSplitter` → `PgVectorStore`) + semantic `similaritySearch` + document cleanup. |
-| `service/AiAdvisorService.java` | Dual-RAG orchestration, platform-aware `SYSTEM_PROMPT`, daily plan quotas + in-flight burst guard, `<user_question>` prompt isolation, rule-based fallback, and history persistence. |
-| `controller/AiAdvisorController.java` | `POST /api/v1/ai/ask` and user-scoped `GET /api/v1/ai/history`. |
-| `controller/KnowledgeDocumentController.java` | `ROLE_ADMIN` endpoints: `POST /api/v1/ai/documents`, `GET /api/v1/ai/documents`, `DELETE /api/v1/ai/documents/{id}`. |
+| `config/MinioProperties.java` | Binds `app.storage.minio.*` (`enabled`, `endpoint`, `accessKey`, `secretKey`, `bucket`, `syncCron`). |
+| `client/GeminiClient.java` | Uses Spring AI `ChatClient` (multi-part safe) for JSON `/ask`, direct JDK `HttpClient` Gemini `:streamGenerateContent?alt=sse` for true live SSE streaming on `/ask-stream`, or OpenAI-compatible `/chat/completions` when `provider=openai_compatible`, protected by `"gemini"` `CircuitBreaker`. |
+| `service/MinioStorageService.java` | Stores, lists (with ETags), downloads & deletes original PDFs in MinIO (gracefully no-ops when `MINIO_ENABLED=false`). |
+| `service/KnowledgeIngestionService.java` | Spring AI ETL (`PagePdfDocumentReader` + Apache PDFBox `PDFTextStripper` fallback + UTF-8 `\u0000` sanitizer → `TokenTextSplitter` → `PgVectorStore`) + semantic `similaritySearch` + MinIO ETag sync & cleanup. |
+| `service/AiAdvisorService.java` | Dual-RAG orchestration, dynamic Khmer/English province & crop auto-detection, pure Khmer + strict domain `SYSTEM_PROMPT`, in-memory `1024px` photo compression, daily plan quotas + burst guard, live SSE `SseEmitter` streaming, rule-based fallback, and history persistence. |
+| `controller/AiAdvisorController.java` | `POST /api/v1/ai/ask`, `POST /api/v1/ai/ask-stream` (SSE), and user-scoped `GET /api/v1/ai/history`. |
+| `controller/KnowledgeDocumentController.java` | `ROLE_ADMIN` endpoints: `POST /api/v1/ai/documents`, `POST /api/v1/ai/documents/sync-minio`, `GET /api/v1/ai/documents`, `DELETE /api/v1/ai/documents/{id}`. |
 
 ---
 
@@ -161,7 +161,7 @@ An accompanying Python scraper (`pdfwraping/scrape_to_minio.py`) collects public
 
 ### B. Hybrid RAG Architecture: What Is `nomic-embed-text` & How It Compares to Chat LLMs
 
-Our platform uses **Hybrid RAG** — pairing a tiny local **Embedding Model** (`nomic-embed-text`) with a powerful **Chat LLM** (`gemini-2.5-flash` in the cloud, or `qwen3.5:9b` locally via Ollama). They perform **two completely different jobs**:
+Our platform uses **Hybrid RAG** — pairing a tiny local **Embedding Model** (`nomic-embed-text`) with a powerful **Chat & Vision LLM** (`gemini-3.5-flash-lite` in the cloud, or `qwen3.5:9b` locally via Ollama). They perform **two completely different jobs**:
 
 #### What `nomic-embed-text` Does in This App
 `nomic-embed-text` is an open-source, high-accuracy **text embedding model** (only **274 MB**, 8,192-token context window) that converts any paragraph or user question into a **768-dimensional numerical vector** (matching `vector(768)` in Flyway `V9`).
@@ -171,21 +171,21 @@ Our platform uses **Hybrid RAG** — pairing a tiny local **Embedding Model** (`
 3. **Solves 3 Production Problems:**
    - **Zero rate limits & \$0 cost forever** for unlimited PDFs (100 to 10,000+ files).
    - **Faster retrieval** (~15 ms on `localhost` vs ~300 ms cloud embedding round-trip).
-   - **No GPU server needed in production** — at only 274 MB (~400 MB RAM), it runs smoothly on a standard AWS/GCP CPU server while **Google Gemini 2.5 Flash** writes the cited Khmer/English answers.
+   - **No GPU server needed in production** — at only 274 MB (~400 MB RAM), it runs smoothly on a standard AWS/GCP CPU server while **Google Gemini (`gemini-3.5-flash-lite`)** writes the cited Khmer/English answers.
 
-#### Comparison: Chat LLM (`Gemini 2.5 Flash` / `Qwen 3.5 9B`) vs. Embedding Model (`nomic-embed-text`)
+#### Comparison: Chat LLM (`gemini-3.5-flash-lite` / `qwen3.5:9b`) vs. Embedding Model (`nomic-embed-text`)
 
-| Dimension | **Chat LLM (`gemini-2.5-flash` / `qwen3.5:9b`)** | **Embedding Model (`nomic-embed-text`)** |
+| Dimension | **Chat LLM (`gemini-3.5-flash-lite` / `qwen3.5:9b`)** | **Embedding Model (`nomic-embed-text`)** |
 | :--- | :--- | :--- |
-| **Role** | **The Brain / Writer** — reasons over data and generates human-readable advice. | **The Librarian / Index** — finds the most relevant PDF pages by semantic meaning. |
-| **Input → Output** | System prompt + live weather JSON + top 4 PDF chunks + question → **Khmer/English answer text** | PDF chunk or user question → **768 numbers (`vector(768)`)** |
+| **Role** | **The Brain / Writer** — reasons over live data, photos & PDFs and generates human-readable advice. | **The Librarian / Index** — finds the most relevant PDF pages by semantic meaning. |
+| **Input → Output** | System prompt + live weather JSON + top 4 PDF chunks + optional photo + question → **Khmer/English answer text** | PDF chunk or user question → **768 numbers (`vector(768)`)** |
 | **Can It Answer Users Directly?** | **Yes** | **No** (produces vectors for `pgvector`, never writes prose) |
-| **Model Size & Hardware** | Large (`qwen3.5:9b` = **6.6 GB** VRAM; `gemini-2.5-flash` = Google Cloud) | Tiny (**274 MB** — fast on local GPU or normal CPU VPS) |
-| **Latency per Request** | ~1–2 seconds (`gemini-2.5-flash`) | ~15 ms (local GPU) / ~50 ms (CPU VPS) |
+| **Model Size & Hardware** | Large (`qwen3.5:9b` = **6.6 GB** VRAM; `gemini-3.5-flash-lite` = Google Cloud) | Tiny (**274 MB** — fast on local GPU or normal CPU VPS) |
+| **Latency per Request** | First token in ~0.8s via SSE (`gemini-3.5-flash-lite`) | ~15 ms (local GPU) / ~50 ms (CPU VPS) |
 | **Cost & Limits** | Cloud API quota per chat turn (only receives 4 short chunks, not whole PDFs) | **\$0 forever**, unlimited PDFs, zero rate limits |
-| **Role in Our Platform** | Default: `gemini-2.5-flash` (`AI_PROVIDER=gemini`); Local/Fine-tuned backup: `qwen3.5:9b` (`AI_PROVIDER=openai_compatible`) | **Always active** for `pgvector` PDF indexing & retrieval (`spring.ai.model.embedding=ollama`) |
+| **Role in Our Platform** | Default: `gemini-3.5-flash-lite` (`AI_PROVIDER=gemini`); Local/Fine-tuned backup: `qwen3.5:9b` (`AI_PROVIDER=openai_compatible`) | **Always active** for `pgvector` PDF indexing & retrieval (`spring.ai.model.embedding=ollama`) |
 
-> **One-sentence summary:** `nomic-embed-text` **finds** the exact right PDF pages in PostgreSQL `pgvector` in milliseconds, and **Gemini 2.5 Flash** (or Qwen) **reads them alongside live weather data and writes the cited Khmer/English answer** for the farmer.
+> **One-sentence summary:** `nomic-embed-text` **finds** the exact right PDF pages in PostgreSQL `pgvector` in milliseconds, and **Gemini (`gemini-3.5-flash-lite`)** (or Qwen) **reads them alongside live weather data and optional photos, then streams the cited Khmer/English answer** for the user.
 
 ---
 

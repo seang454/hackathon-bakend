@@ -1,6 +1,6 @@
 # Application Architecture & Data Flow
 
-End-to-end diagrams showing how the **Cambodia Weather & Agriculture Platform** works (see [TECH_STACK.md](TECH_STACK.md) and [FEATURES.md](FEATURES.md) for stack and feature details).
+End-to-end diagrams showing how the **Cambodia Weather & Agriculture Platform** works (see [TECH_STACK.md](TECH_STACK.md), [FEATURES.md](FEATURES.md), [DATA_MODEL.md](DATA_MODEL.md), and [AI_ADVISOR.md](AI_ADVISOR.md) for stack, feature, database, and AI details).
 
 ## 1. Overall System Architecture
 
@@ -92,7 +92,7 @@ sequenceDiagram
     participant SSE as Browser (SSE)
     participant AL as alerts/ + notification/
 
-    Note over SCH,EF: Every 30 min (Weather) / 60 min (AQI, UV) — 600ms delay between provinces
+    Note over SCH,EF: Every 30 min (Weather) / 60 min (AQI, UV) — 1800ms adaptive pacing between provinces
     SCH->>EF: GET /realtime-api/weather?province=...
     EF-->>SCH: Current temp, humidity, rain, wind, condition
     SCH->>DB: Save row to weather_snapshots (skips unchanged rows)

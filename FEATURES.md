@@ -1,6 +1,24 @@
 # Feature Architecture: Cambodia Weather & Agriculture Platform
 
-Detailed technical specification for all **11 implemented features** under `src/main/java/rupp/co/weather/features/` (see [TECH_STACK.md](TECH_STACK.md) for the tech stack and folder layout).
+Detailed technical specification for all **11 implemented features** under `src/main/java/rupp/co/weather/features/` (see [TECH_STACK.md](TECH_STACK.md) for the tech stack, [DATA_MODEL.md](DATA_MODEL.md) for the 22-table ERD & Data Dictionary, and [AI_ADVISOR.md](AI_ADVISOR.md) for the Spring AI 2.0 Hybrid Dual-RAG flow).
+
+---
+
+## What Each Feature Can Do (Whole-Project Overview)
+
+| # | Feature | What It Can Do for Users, Farmers & Admins |
+| :---: | :--- | :--- |
+| **1** | **`location/`** | Search all 25 provinces, districts, communes & villages in **Khmer & English**, find nearest location via GPS, and auto-sync Cambodia's official DataEF 2025 hierarchy via single-request bulk CSV (`/file`). |
+| **2** | **`weather/`** | Live DataEF weather, AQI & UV + 48h/7-day Open-Meteo forecasts (temp, rain, wind, soil moisture, ET0, VPD), heatwave/UV/PM2.5 health guide, coastal marine safety (Sihanoukville, Kampot, Kep, Koh Kong), 90-day history & live SSE updates. |
+| **3** | **`map/`** | Serves Cambodia Province, District & Commune GeoJSON borders + live color-coded map overlays (`temp`, `rain`, `aqi`, `uv`, `flood`) for interactive Leaflet maps. |
+| **4** | **`agriculture/`** | Turns live weather & soil forecasts into Khmer/English **irrigation advice** (`ET0` vs rain & soil moisture), safe **3-hour spray windows**, **5-day solar drying ratings**, and crop stress alerts for 6 Cambodian crops. |
+| **5** | **`alerts/`** | Evaluates custom & system weather thresholds (`TEMP_C`, `PRECIP_MM`, `UV`, `PM25`, `WIND_KPH`) with 3h deduplication cooldowns, plus **Mekong & Tonle Sap 7-day river flood risk** monitoring. |
+| **6** | **`notification/`** | Sends real-time Khmer/English weather & flood alerts via **Telegram Bot** (`@CambodiaWeatherAlertBot`) and **SMTP Email** on virtual threads with full delivery logs. |
+| **7** | **`analytics/`** | Ranks all 25 provinces (hottest, rainiest, cleanest air), compares 2–3 locations side-by-side, plots 7/30-day trends, and compares current weather against Open-Meteo historical climate archives to detect droughts. |
+| **8** | **`auth/`** | Stateless HS256 JWT registration/login (`ROLE_USER`, `ROLE_ADMIN`), user profile with Telegram Chat ID & preferred language, and plan-limited saved farm plots/locations. |
+| **9** | **`admin/`** | Operator dashboard & manual triggers (`ROLE_ADMIN`) to sync DataEF locations, refresh weather, inspect DB row counts, SSE subscribers, and `CircuitBreaker` health (`dataef`, `openmeteo`, `gemini`). |
+| **10** | **`ai/`** | **ChatGPT-style Khmer/English Multimodal AI Advisor** — just type a question and/or upload a crop/field photo (auto-detects province & crop, asks clarifying questions if location is missing), grounded in **live Open Data + 35+ Cambodia research PDFs** (`MinIO` → `Ollama nomic-embed-text` → `pgvector`), streaming live token-by-token via **SSE (`/ask-stream`)** with exact PDF page citations. |
+| **11** | **`billing/`** | Freemium SaaS subscriptions (`FREE` \$0, `PRO_FARM` \$2.99/mo, `BUSINESS` \$19.99/mo) with EMVCo **Bakong KHQR** checkout & MD5 payment verification (`direct`, `proxy`, `mock`, `test` modes). |
 
 ---
 
@@ -8,16 +26,16 @@ Detailed technical specification for all **11 implemented features** under `src/
 
 | Feature | External APIs Used? | Scheduled Jobs? | Main Database Tables |
 | :--- | :--- | :--- | :--- |
-| **`location/`** | **Yes** — DataEF 4 hierarchy + 25 coordinate APIs (`RestClient`) | Async startup (if empty) + monthly (`0 0 3 1 * *`) | `provinces`, `districts`, `communes`, `villages`, `location_sync_reports` |
-| **`weather/`** | **Yes** — DataEF (`/weather`, `/aqi`, `/uv`) & Open-Meteo | **Yes** — 30m, 60m, 2h, daily cleanup | `weather_snapshots`, `aqi_snapshots`, `uv_snapshots`, `forecast_snapshots` |
-| **`map/`** | Optional one-time DataEF GeoJSON download | No | `geo_boundaries` (or cached GeoJSON files) |
-| **`agriculture/`** | No (reads `weather/` & `location/`) | No | `crop_profiles`, `farming_advisory_rules` |
-| **`alerts/`** | No (evaluated after `weather/` syncs) | Triggered by `weather/` scheduler | `alert_rules`, `weather_alerts` |
+| **`location/`** | **Yes** — DataEF 4 hierarchy + 25 coordinate APIs (`/file` bulk CSV + `/json` fallback) | Async startup (if empty) + monthly (`0 0 3 1 * *`) | `provinces`, `districts`, `communes`, `villages`, `location_sync_reports` |
+| **`weather/`** | **Yes** — DataEF (`/weather`, `/aqi`, `/uv`) & Open-Meteo (`/forecast`, `/air-quality`, `/marine`) | **Yes** — 30m, 60m, 2h, daily cleanup | `weather_snapshots`, `aqi_snapshots`, `uv_snapshots`, `forecast_snapshots` |
+| **`map/`** | Optional on-demand DataEF GeoJSON download (cached in Caffeine) | No | Reads `weather_snapshots` + cached GeoJSON |
+| **`agriculture/`** | No (reads `weather/` & `location/`) | No | `crop_profiles` |
+| **`alerts/`** | **Yes** — Open-Meteo `/flood` + evaluated after `weather/` syncs | Triggered by `weather/` scheduler | `alert_rules`, `weather_alerts` |
 | **`notification/`** | **Yes** — Telegram Bot API & SMTP Email | Async/event-driven from `alerts/` | `notification_subscriptions`, `notification_logs` |
 | **`analytics/`** | **Yes** — Open-Meteo `/archive` + DB snapshots | No | Reads `weather_snapshots`, `aqi_snapshots`, `uv_snapshots` |
 | **`auth/`** | No | No | `users`, `favorite_locations` |
 | **`admin/`** | No (orchestrates `location/` & `weather/`) | No | Reads all tables, circuit breakers & sync reports |
-| **`ai/`** | **Yes** — Spring AI 2.0 Hybrid RAG (Gemini chat + Ollama `nomic-embed-text` embeddings + `PgVectorStore`) + MinIO | **Yes** — 15m MinIO PDF auto-sync (`KnowledgeSyncScheduler`) | `ai_conversations`, `knowledge_documents`, `vector_store` |
+| **`ai/`** | **Yes** — Spring AI 2.0 Hybrid Dual-RAG (Gemini `gemini-3.5-flash-lite` chat/vision + direct Gemini SSE + Ollama `nomic-embed-text` 768d + `PgVectorStore`) + MinIO | **Yes** — 15m MinIO PDF auto-sync (`KnowledgeSyncScheduler`) | `ai_conversations`, `knowledge_documents`, `vector_store` |
 | **`billing/`** | **Yes** — Bakong KHQR (`direct` / Cambodia `proxy` / `mock`) | No | `subscription_plans`, `user_subscriptions`, `payment_transactions` |
 
 ---
@@ -215,10 +233,20 @@ These stay strictly on-topic and reuse the existing 9 feature packages and open 
 
 Add these when turning the platform into a paid SaaS product *(note: Open-Meteo requires a paid commercial plan once monetized)*:
 
-### 10. `ai/` — Enterprise AI Weather & Farming Advisor (Spring AI 2.0 Hybrid RAG)
-* **Purpose:** Khmer/English Dual-RAG AI assistant grounded in **both** live PostgreSQL weather/soil/flood data **and** unlimited enterprise PDF manuals (`MinIO` → `Ollama nomic-embed-text` 768d embeddings → `PostgreSQL pgvector`), with strict on-topic guardrails, 15-minute MinIO auto-sync for Python scrapers, and dynamic LLM switching (`AI_PROVIDER=gemini | openai_compatible`). See [AI_ADVISOR.md](AI_ADVISOR.md) for full details.
-* **Internal Components:** `AiProperties`, `MinioProperties`, `GeminiClient` (Spring AI `ChatClient` + OpenAI-compatible switch), `MinioStorageService`, `KnowledgeIngestionService` (`PagePdfDocumentReader` → `TokenTextSplitter` → `PgVectorStore`), `KnowledgeSyncScheduler` (15m ETag sync), `AiConversation`, `KnowledgeDocument`, `AiAdvisorService`, `AiAdvisorController`, `KnowledgeDocumentController`.
-* **API Endpoints:** `POST /api/v1/ai/ask`, `GET /api/v1/ai/history`, `POST /api/v1/ai/documents` (`ROLE_ADMIN`), `POST /api/v1/ai/documents/sync-minio` (`ROLE_ADMIN`), `GET /api/v1/ai/documents` (`ROLE_ADMIN`), `DELETE /api/v1/ai/documents/{id}` (`ROLE_ADMIN`).
+### 10. `ai/` — Enterprise AI Weather & Farming Advisor (Spring AI 2.0 Hybrid Dual-RAG + Live SSE + Vision)
+* **Purpose:** ChatGPT-style Khmer/English Multimodal AI Advisor grounded in **both** live PostgreSQL weather/AQI/UV/soil/flood data **and** unlimited Cambodia research PDFs (`MinIO` → `Ollama nomic-embed-text` 768d → `PostgreSQL pgvector`), with strict on-topic guardrails, pure Cambodian Khmer prompt polish, dynamic province & crop auto-detection (no required dropdowns), 15-minute MinIO auto-sync for the companion Python PDF scraper (`pdfwraping/`), and dynamic LLM switching (`AI_PROVIDER=gemini | openai_compatible`). See [AI_ADVISOR.md](AI_ADVISOR.md) for full details.
+* **Internal Components:**
+  * `config/`: `AiProperties` (`gemini-3.5-flash-lite`, `nomic-embed-text`, `ragTopK=4`, `ragSimilarityThreshold=0.55`) & `MinioProperties`.
+  * `client/GeminiClient`: Spring AI `ChatClient` (joining all multi-part `Generation` results) for JSON `/ask`, direct JDK `HttpClient` Gemini `:streamGenerateContent?alt=sse` for true live token streaming on `/ask-stream`, plus OpenAI-compatible `/chat/completions` switch, protected by `"gemini"` `CircuitBreaker`.
+  * `service/MinioStorageService` & `service/KnowledgeIngestionService`: Uploads/syncs PDFs via MinIO ETag dedup, extracts pages via Spring AI `PagePdfDocumentReader` with automatic Apache PDFBox `PDFTextStripper` fallback + UTF-8 `\u0000` sanitizer, chunks via `TokenTextSplitter`, and embeds into `PgVectorStore`.
+  * `scheduler/KnowledgeSyncScheduler`: Runs `syncFromMinio()` every 15 min (`Asia/Phnom_Penh`).
+  * `service/AiAdvisorService`: Dynamic Khmer/English province & crop auto-detection from PostgreSQL, clarifying prompt when live local weather is asked without a location, in-memory `ImageIO` photo compression (`<= 10 MB` magic-byte check → `1024px` 82% JPEG), daily plan quotas + in-flight burst guard, `<user_question>` prompt isolation, live SSE `SseEmitter` streaming on Java 21 virtual threads (`meta` → `chunk` → `done`), rule-based fallback, and conversation persistence.
+  * `controller/`: `AiAdvisorController` & `KnowledgeDocumentController`.
+* **API Endpoints:**
+  * `POST /api/v1/ai/ask` — Text, optional crop/field photo (`JPEG/PNG/WebP <= 10 MB`), or both (`code` & `crop` optional) → complete JSON (`answer`, `modelUsed`, `sources[]`).
+  * `POST /api/v1/ai/ask-stream` — Same flexible inputs → true live **SSE (`text/event-stream;charset=UTF-8`)** streaming (`event: meta` → `event: chunk` → `event: done`).
+  * `GET /api/v1/ai/history` — Authenticated user's last 20 AI conversations.
+  * `POST /api/v1/ai/documents`, `POST /api/v1/ai/documents/sync-minio`, `GET /api/v1/ai/documents`, `DELETE /api/v1/ai/documents/{id}` — Admin PDF knowledge base management (`ROLE_ADMIN`).
 
 ### 11. `billing/` — Subscriptions & Bakong KHQR Payments
 * **Purpose:** Monetizes the platform with **Free**, **Pro / Farm**, and **Business / Agribusiness** tiers using **Bakong KHQR** (supporting dynamic `direct` and Cambodia `proxy` mode).
@@ -230,7 +258,7 @@ Add these when turning the platform into a paid SaaS product *(note: Open-Meteo 
 | **Live Weather, 7-Day Forecast & Map** | Yes | Yes | Yes |
 | **Basic Health, Marine & Farming Advice** | Yes | Yes | Yes |
 | **Saved Locations / Farm Plots** | Up to **2** | Up to **25** | Up to **200** |
-| **AI Weather, Farming & Crop Photo Advisor (`/ai/ask`, `/ai/ask-image`)** | **5** questions / day | **100** questions / day | **1,000** questions / day |
+| **AI Weather, Farming & Photo Advisor (`/ai/ask`, `/ai/ask-stream`)** | **5** questions / day | **100** questions / day | **1,000** questions / day |
 | **Custom Alerts & Telegram / Email Alerts** | Basic | Full (multiple plots) | Full (team-wide) |
 | **Commercial API Access & Bulk Exports** | No | No | **Yes** |
 
@@ -245,4 +273,4 @@ Add these when turning the platform into a paid SaaS product *(note: Open-Meteo 
 3. **Step 3 — Interactive Maps & Admin Controls (`map/`, `admin/`):** ✅ Complete (DataEF GeoJSON borders + live overlays + `/api/v1/admin/*`).
 4. **Step 4 — Agriculture & Farming Advisories (`agriculture/`):** ✅ Complete (`V3`, 6 seeded Cambodian crops, `Asia/Phnom_Penh` hour-aligned irrigation, spray & solar drying windows).
 5. **Step 5 — Alerts, Telegram/Email Notifications & Analytics (`alerts/`, `notification/`, `analytics/`):** ✅ Complete (`V4`, `V8`, 3h cooldowns, Mekong/Tonle Sap flood risk, Telegram + SMTP Email, leaderboards & climate archive).
-6. **Step 6 — Enterprise Spring AI 2.0 Hybrid RAG, Auth & Bakong KHQR Billing (`ai/`, `auth/`, `billing/`):** ✅ Complete (`V5`–`V10`, Spring AI 2.0 Gemini `ChatClient` + Ollama `nomic-embed-text` + `pgvector` + MinIO 15m auto-sync PDF Knowledge Base + strict domain guardrails + `AI_PROVIDER` dynamic switch, HS256 JWT + plan-limited favorites, Bakong KHQR direct/proxy/mock/test modes, `pgvector/pgvector:pg17` Testcontainers suite passing).
+6. **Step 6 — Enterprise Spring AI 2.0 Hybrid Dual-RAG, Auth & Bakong KHQR Billing (`ai/`, `auth/`, `billing/`):** ✅ Complete (`V5`–`V10`, Gemini `gemini-3.5-flash-lite` text/vision + direct SSE streaming + dynamic Khmer/English province & crop auto-detect + Ollama `nomic-embed-text` + `pgvector` + MinIO 15m auto-sync PDF Knowledge Base + PDFBox fallback & UTF-8 sanitizer + HS256 JWT + Bakong KHQR, `pgvector/pgvector:pg17` Testcontainers suite passing).
