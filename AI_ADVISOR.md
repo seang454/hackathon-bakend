@@ -91,7 +91,8 @@ sequenceDiagram
 | `POST /api/v1/ai/ask` | Public / JWT | Ask Khmer/English weather & farming questions (returns `answer`, `modelUsed`, `sources[]`). |
 | `GET /api/v1/ai/history` | Authenticated | Last 20 conversations owned by the logged-in user. |
 | `POST /api/v1/ai/documents` | `ROLE_ADMIN` | Upload a PDF (`multipart/form-data`: `file`, `title`, `category`, `cropCode`) → MinIO + `pgvector`. |
-| `GET /api/v1/ai/documents` | `ROLE_ADMIN` | List all uploaded PDFs with page count, chunk count, and status. |
+| `POST /api/v1/ai/documents/sync-minio` | `ROLE_ADMIN` | Manually trigger MinIO → `pgvector` sync for PDFs dropped directly into MinIO (e.g. by a Python scraper). Also runs automatically every 15 min via `KnowledgeSyncScheduler`. |
+| `GET /api/v1/ai/documents` | `ROLE_ADMIN` | List all uploaded/synced PDFs with page count, chunk count, and status. |
 | `DELETE /api/v1/ai/documents/{id}` | `ROLE_ADMIN` | Remove document from `vector_store`, MinIO, and `knowledge_documents`. |
 
 ---
@@ -113,6 +114,7 @@ MINIO_ENDPOINT=http://localhost:9000
 MINIO_ACCESS_KEY=minioadmin
 MINIO_SECRET_KEY=minioadmin123
 MINIO_BUCKET=weather-knowledge
+MINIO_SYNC_CRON=0 */15 * * * *     # Auto-sync new/updated PDFs from MinIO (Python scraper) every 15 min
 ```
 
 ### Switching to Your Own Fine-Tuned LLM Later (Zero Code Changes)
@@ -124,7 +126,23 @@ AI_MODEL=my-khmer-agro-llama3
 
 ---
 
-## 6. Subscription Quotas & Security Safeguards
+## 6. Automated PDF Collection & Hybrid RAG (Unlimited Scaling)
+
+### A. Python Scraper → MinIO → Spring AI `pgvector`
+An accompanying Python scraper (`pdfwraping/scrape_to_minio.py`) collects public Cambodia weather, climate-smart rice, agriculture, flood, and marine PDFs from **4 open-data APIs** (World Bank Documents API, UN OCHA HDX, Open Development Cambodia, and OpenAlex) and uploads them directly into MinIO (`weather-knowledge`).
+
+- `KnowledgeSyncScheduler` automatically polls MinIO every **15 minutes** (or on demand via `POST /api/v1/ai/documents/sync-minio`).
+- Unchanged files are skipped by MinIO `ETag`; updated files replace their previous `vector_store` chunks automatically.
+- Folder paths (`agriculture/RICE_WET/`, `weather/`, `flood/`, `marine/`, `health/`) auto-tag `category` and `cropCode`.
+
+### B. Hybrid RAG Option (Local GPU Embeddings + Cloud Gemini Chat)
+By default, both chat (`gemini-2.5-flash`) and embeddings (`text-embedding-004`, 768 dims) run via Google Gemini. For **unlimited PDF indexing (100–10,000+ PDFs) at \$0 cost**, this architecture also supports **Hybrid RAG**:
+- **Local Embeddings:** Run `nomic-embed-text` (same **768 dimensions** as `V9` `vector_store`) on a local GPU (e.g., RTX 4060 via Ollama) for unlimited, zero-rate-limit indexing & vector search.
+- **Cloud Chat LLM:** Send only the top-4 retrieved excerpts + live weather JSON to **Google Gemini 2.5 Flash** for high-quality Khmer/English cited answers.
+
+---
+
+## 7. Subscription Quotas & Security Safeguards
 
 - **Daily Quotas (`Asia/Phnom_Penh` reset):** `FREE` = **5/day**, `PRO_FARM` = **100/day**, `BUSINESS` = **1,000/day** (with concurrent `inFlightByClient` burst protection + 20 req/min IP rate limit).
 - **PDF Validation:** Rejects files > 25 MB and verifies `%PDF-` magic bytes before processing.

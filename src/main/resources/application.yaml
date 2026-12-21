@@ -180,6 +180,7 @@ app:
       access-key: ${MINIO_ACCESS_KEY:minioadmin}
       secret-key: ${MINIO_SECRET_KEY:minioadmin123}
       bucket: ${MINIO_BUCKET:weather-knowledge}
+      sync-cron: ${MINIO_SYNC_CRON:0 */15 * * * *}
 
   security:
     jwt:

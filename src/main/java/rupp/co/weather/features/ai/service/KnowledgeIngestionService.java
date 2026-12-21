@@ -24,10 +24,16 @@ import java.io.IOException;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Standard Spring AI ETL & RAG pipeline for Enterprise PDF Knowledge Documents:
- * Multipart PDF -> MinIO Storage -> PagePdfDocumentReader -> TokenTextSplitter -> PgVectorStore.
+ * - Admin upload: Multipart PDF -> MinIO -> PagePdfDocumentReader -> TokenTextSplitter -> PgVectorStore
+ * - Automatic MinIO sync: Scans bucket (e.g. from Python scraper) -> skips unchanged ETags -> indexes new/updated PDFs
  */
 @Slf4j
 @Service
@@ -35,12 +41,17 @@ import java.util.Locale;
 public class KnowledgeIngestionService {
 
     private static final long MAX_PDF_BYTES = 25L * 1024 * 1024;
+    private static final Set<String> KNOWN_CROPS = Set.of(
+            "RICE_WET", "RICE_DRY", "CASSAVA", "VEGETABLES", "CORN", "PEPPER"
+    );
 
     private final ObjectProvider<VectorStore> vectorStoreProvider;
     private final MinioStorageService minioStorageService;
     private final KnowledgeDocumentRepository documentRepository;
     private final JdbcTemplate jdbcTemplate;
     private final AiProperties aiProperties;
+
+    private final AtomicBoolean minioSyncing = new AtomicBoolean(false);
 
     public KnowledgeDocumentDto ingestPdf(
             MultipartFile file,
@@ -73,14 +84,126 @@ public class KnowledgeIngestionService {
         String resolvedCrop = (cropCode != null && !cropCode.isBlank())
                 ? cropCode.trim().toUpperCase(Locale.ROOT) : null;
 
-        // 1. Persist original PDF in MinIO (if enabled)
-        String storageKey = minioStorageService.uploadPdf(originalName, bytes);
+        MinioStorageService.UploadResult upload = minioStorageService.uploadPdf(originalName, bytes);
+        String bucket = upload != null ? minioStorageService.getBucket() : null;
+        String key = upload != null ? upload.objectKey() : null;
+        String etag = upload != null ? upload.etag() : null;
 
-        // 2. Extract pages via Spring AI PagePdfDocumentReader
+        return indexPdfBytes(
+                null, bytes, originalName, resolvedTitle, resolvedCategory, resolvedCrop,
+                bucket, key, etag, uploadedBy, true
+        );
+    }
+
+    /**
+     * Scans MinIO bucket for PDFs dropped directly (e.g. by a Python scraper) and indexes
+     * any new or updated (ETag changed) PDFs into PostgreSQL pgvector.
+     */
+    public Map<String, Object> syncFromMinio() {
+        if (!minioStorageService.isEnabled()) {
+            return Map.of("status", "SKIPPED", "reason", "MinIO is disabled (MINIO_ENABLED=false)");
+        }
+        if (!minioSyncing.compareAndSet(false, true)) {
+            return Map.of("status", "ALREADY_RUNNING");
+        }
+
+        int scanned = 0;
+        int indexed = 0;
+        int updated = 0;
+        int skipped = 0;
+        int failed = 0;
+        String bucket = minioStorageService.getBucket();
+
+        try {
+            List<MinioStorageService.MinioPdfObject> objects = minioStorageService.listPdfObjects();
+            scanned = objects.size();
+
+            for (MinioStorageService.MinioPdfObject obj : objects) {
+                try {
+                    if (obj.sizeBytes() <= 0 || obj.sizeBytes() > MAX_PDF_BYTES) {
+                        log.warn("Skipping MinIO PDF {} (invalid size {} bytes)", obj.objectKey(), obj.sizeBytes());
+                        skipped++;
+                        continue;
+                    }
+
+                    Optional<KnowledgeDocument> existingOpt = documentRepository
+                            .findByStorageBucketAndStorageKey(bucket, obj.objectKey());
+
+                    if (existingOpt.isPresent()) {
+                        KnowledgeDocument existing = existingOpt.get();
+                        boolean sameEtag = Objects.equals(existing.getStorageEtag(), obj.etag());
+                        boolean alreadyIndexed = "INDEXED".equals(existing.getStatus())
+                                || (!aiProperties.isConfigured() && "STORED_PENDING_AI".equals(existing.getStatus()));
+                        if (sameEtag && alreadyIndexed) {
+                            skipped++;
+                            continue;
+                        }
+                    }
+
+                    byte[] bytes = minioStorageService.downloadObject(bucket, obj.objectKey());
+                    if (!isPdfHeader(bytes)) {
+                        log.warn("Skipping MinIO object {} — not a valid %PDF- file", obj.objectKey());
+                        failed++;
+                        continue;
+                    }
+
+                    String fileName = extractFileName(obj.objectKey());
+                    String title = humanizeTitle(fileName);
+                    String category = inferCategoryFromKey(obj.objectKey());
+                    String cropCode = inferCropFromKey(obj.objectKey());
+
+                    KnowledgeDocument existing = existingOpt.orElse(null);
+                    indexPdfBytes(
+                            existing, bytes, fileName, title, category, cropCode,
+                            bucket, obj.objectKey(), obj.etag(), null, false
+                    );
+
+                    if (existing != null) {
+                        updated++;
+                    } else {
+                        indexed++;
+                    }
+                } catch (Exception ex) {
+                    failed++;
+                    log.warn("Failed to sync MinIO PDF {}: {}", obj.objectKey(), ex.getMessage());
+                }
+            }
+
+            if (indexed > 0 || updated > 0 || failed > 0) {
+                log.info("MinIO PDF sync complete: scanned={}, indexed={}, updated={}, skipped={}, failed={}",
+                        scanned, indexed, updated, skipped, failed);
+            }
+            return Map.of(
+                    "status", "COMPLETED",
+                    "bucket", bucket,
+                    "scanned", scanned,
+                    "indexed", indexed,
+                    "updated", updated,
+                    "skipped", skipped,
+                    "failed", failed
+            );
+        } finally {
+            minioSyncing.set(false);
+        }
+    }
+
+    private KnowledgeDocumentDto indexPdfBytes(
+            KnowledgeDocument existing,
+            byte[] bytes,
+            String fileName,
+            String title,
+            String category,
+            String cropCode,
+            String bucket,
+            String storageKey,
+            String storageEtag,
+            Long uploadedBy,
+            boolean throwOnEmbeddingError
+    ) {
         ByteArrayResource resource = new ByteArrayResource(bytes) {
             @Override
             public String getFilename() {
-                return originalName;
+                return fileName;
             }
         };
         PagePdfDocumentReader pdfReader = new PagePdfDocumentReader(
@@ -91,39 +214,56 @@ public class KnowledgeIngestionService {
         );
         List<Document> pageDocs = pdfReader.read();
         if (pageDocs.isEmpty()) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "PDF contains no extractable text.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PDF contains no extractable text: " + fileName);
         }
 
-        // 3. Save document metadata first so we have its ID for vector metadata tagging
-        KnowledgeDocument entity = documentRepository.save(KnowledgeDocument.builder()
-                .title(resolvedTitle)
-                .fileName(originalName)
-                .category(resolvedCategory)
-                .cropCode(resolvedCrop)
-                .storageBucket(storageKey != null ? minioStorageService.getBucket() : null)
-                .storageKey(storageKey)
-                .fileSizeBytes(bytes.length)
-                .pageCount(pageDocs.size())
-                .chunkCount(0)
-                .status("PROCESSING")
-                .uploadedBy(uploadedBy)
-                .uploadedAt(OffsetDateTime.now())
-                .build());
+        KnowledgeDocument entity;
+        if (existing != null) {
+            jdbcTemplate.update(
+                    "DELETE FROM vector_store WHERE metadata->>'document_id' = ?",
+                    String.valueOf(existing.getId())
+            );
+            existing.setTitle(title);
+            existing.setFileName(fileName);
+            existing.setCategory(category);
+            existing.setCropCode(cropCode);
+            existing.setStorageEtag(storageEtag);
+            existing.setFileSizeBytes(bytes.length);
+            existing.setPageCount(pageDocs.size());
+            existing.setChunkCount(0);
+            existing.setStatus("PROCESSING");
+            existing.setUploadedAt(OffsetDateTime.now());
+            entity = documentRepository.save(existing);
+        } else {
+            entity = documentRepository.save(KnowledgeDocument.builder()
+                    .title(title)
+                    .fileName(fileName)
+                    .category(category)
+                    .cropCode(cropCode)
+                    .storageBucket(bucket)
+                    .storageKey(storageKey)
+                    .storageEtag(storageEtag)
+                    .fileSizeBytes(bytes.length)
+                    .pageCount(pageDocs.size())
+                    .chunkCount(0)
+                    .status("PROCESSING")
+                    .uploadedBy(uploadedBy)
+                    .uploadedAt(OffsetDateTime.now())
+                    .build());
+        }
 
-        // 4. Chunk via Spring AI TokenTextSplitter and tag metadata for citation & cleanup
         TokenTextSplitter splitter = TokenTextSplitter.builder().build();
         List<Document> chunks = splitter.apply(pageDocs);
         for (Document chunk : chunks) {
             chunk.getMetadata().put("document_id", String.valueOf(entity.getId()));
-            chunk.getMetadata().put("title", resolvedTitle);
-            chunk.getMetadata().put("file_name", originalName);
-            chunk.getMetadata().put("category", resolvedCategory);
-            if (resolvedCrop != null) {
-                chunk.getMetadata().put("crop_code", resolvedCrop);
+            chunk.getMetadata().put("title", title);
+            chunk.getMetadata().put("file_name", fileName);
+            chunk.getMetadata().put("category", category);
+            if (cropCode != null) {
+                chunk.getMetadata().put("crop_code", cropCode);
             }
         }
 
-        // 5. Embed & store in PostgreSQL pgvector via Spring AI VectorStore
         VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
         if (vectorStore != null && aiProperties.isConfigured()) {
             try {
@@ -131,18 +271,20 @@ public class KnowledgeIngestionService {
                 entity.setChunkCount(chunks.size());
                 entity.setStatus("INDEXED");
                 log.info("Indexed PDF '{}' (id={}, pages={}, chunks={}) into pgvector",
-                        resolvedTitle, entity.getId(), pageDocs.size(), chunks.size());
+                        title, entity.getId(), pageDocs.size(), chunks.size());
             } catch (Exception ex) {
-                log.error("Failed to embed/index PDF '{}' into pgvector: {}", resolvedTitle, ex.getMessage());
+                log.error("Failed to embed/index PDF '{}' into pgvector: {}", title, ex.getMessage());
                 entity.setStatus("EMBEDDING_FAILED");
                 documentRepository.save(entity);
-                throw new ApiException(HttpStatus.BAD_GATEWAY,
-                        "PDF stored, but embedding into pgvector failed: " + ex.getMessage());
+                if (throwOnEmbeddingError) {
+                    throw new ApiException(HttpStatus.BAD_GATEWAY,
+                            "PDF stored, but embedding into pgvector failed: " + ex.getMessage());
+                }
             }
         } else {
             entity.setChunkCount(0);
             entity.setStatus("STORED_PENDING_AI");
-            log.warn("AI is disabled or API key missing — stored PDF '{}' without vector embeddings", resolvedTitle);
+            log.warn("AI is disabled or API key missing — stored PDF '{}' without vector embeddings", title);
         }
 
         return KnowledgeDocumentDto.from(documentRepository.save(entity));
@@ -199,5 +341,34 @@ public class KnowledgeIngestionService {
                 && bytes[2] == 'D'
                 && bytes[3] == 'F'
                 && bytes[4] == '-';
+    }
+
+    private String extractFileName(String objectKey) {
+        int slash = objectKey.lastIndexOf('/');
+        return slash >= 0 ? objectKey.substring(slash + 1) : objectKey;
+    }
+
+    private String humanizeTitle(String fileName) {
+        String base = fileName.replaceFirst("(?i)\\.pdf$", "");
+        return base.replace('_', ' ').replace('-', ' ').trim();
+    }
+
+    private String inferCategoryFromKey(String objectKey) {
+        String lower = objectKey.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("weather/") || lower.contains("/weather/")) return "WEATHER";
+        if (lower.startsWith("flood/") || lower.contains("/flood/")) return "FLOOD";
+        if (lower.startsWith("marine/") || lower.contains("/marine/")) return "MARINE";
+        if (lower.startsWith("health/") || lower.contains("/health/")) return "HEALTH";
+        return "AGRICULTURE";
+    }
+
+    private String inferCropFromKey(String objectKey) {
+        String upper = objectKey.toUpperCase(Locale.ROOT);
+        for (String crop : KNOWN_CROPS) {
+            if (upper.contains(crop)) {
+                return crop;
+            }
+        }
+        return null;
     }
 }

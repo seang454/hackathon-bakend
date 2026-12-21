@@ -46,6 +46,12 @@ public class KnowledgeDocumentController {
         return ingestionService.listDocuments();
     }
 
+    @PostMapping("/sync-minio")
+    @Operation(summary = "Manually sync new or updated PDFs dropped directly into MinIO (e.g. by Python scraper)")
+    public Map<String, Object> syncFromMinio() {
+        return ingestionService.syncFromMinio();
+    }
+
     @DeleteMapping("/{id}")
     @Operation(summary = "Delete a PDF document from MinIO, PostgreSQL, and pgvector")
     public Map<String, Object> deleteDocument(@PathVariable Long id) {

@@ -45,6 +45,9 @@ public class KnowledgeDocument {
     @Column(name = "storage_key", length = 512)
     private String storageKey;
 
+    @Column(name = "storage_etag", length = 128)
+    private String storageEtag;
+
     @Column(name = "file_size_bytes", nullable = false)
     private long fileSizeBytes;
 
