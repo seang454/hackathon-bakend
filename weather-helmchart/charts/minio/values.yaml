@@ -16,6 +16,17 @@ persistence:
   size: 10Gi
   storageClass: "longhorn"
 
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: traefik-gateway
+      namespace: traefik
+  hostnames:
+    - "minio-weather.seang.shop"
+  redirectToHttps: false
+  httpSectionName: web
+  httpsSectionName: websecure
+
 resources:
   requests:
     cpu: 100m

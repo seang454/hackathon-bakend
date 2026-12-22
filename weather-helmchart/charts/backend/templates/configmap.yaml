@@ -1,11 +1,11 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "weather.fullname" . }}-config
+  name: {{ include "backend.fullname" . }}-config
   labels:
-    {{- include "weather.labels" . | nindent 4 }}
+    {{- include "backend.labels" . | nindent 4 }}
 data:
-  SPRING_DATASOURCE_URL: {{ printf "jdbc:postgresql://%s:%v/%s" (include "weather.postgresHost" .) .Values.global.postgres.port .Values.global.postgres.database | quote }}
+  SPRING_DATASOURCE_URL: {{ printf "jdbc:postgresql://%s:%v/%s" (include "backend.postgresHost" .) .Values.global.postgres.port .Values.global.postgres.database | quote }}
   SPRING_DATASOURCE_USERNAME: {{ .Values.global.postgres.username | quote }}
   CORS_ALLOWED_ORIGINS: {{ .Values.config.corsAllowedOrigins | quote }}
   SERVER_FORWARD_HEADERS_STRATEGY: {{ .Values.config.serverForwardHeadersStrategy | quote }}
@@ -17,11 +17,11 @@ data:
   AI_PROVIDER: {{ .Values.config.aiProvider | quote }}
   AI_BASE_URL: {{ .Values.config.aiBaseUrl | quote }}
   AI_MODEL: {{ .Values.config.aiModel | quote }}
-  OLLAMA_BASE_URL: {{ .Values.config.ollamaBaseUrl | quote }}
-  AI_EMBEDDING_MODEL: {{ .Values.config.aiEmbeddingModel | quote }}
+  OLLAMA_BASE_URL: {{ printf "http://%s:%v" (include "backend.ollamaHost" .) .Values.global.ollama.port | quote }}
+  AI_EMBEDDING_MODEL: {{ .Values.global.ollama.model | quote }}
 
   MINIO_ENABLED: {{ .Values.config.minioEnabled | quote }}
-  MINIO_ENDPOINT: {{ printf "http://%s:%v" (include "weather.minioHost" .) .Values.global.minio.apiPort | quote }}
+  MINIO_ENDPOINT: {{ printf "http://%s:%v" (include "backend.minioHost" .) .Values.global.minio.apiPort | quote }}
   MINIO_BUCKET: {{ .Values.global.minio.bucket | quote }}
   MINIO_SYNC_CRON: {{ .Values.config.minioSyncCron | quote }}
 

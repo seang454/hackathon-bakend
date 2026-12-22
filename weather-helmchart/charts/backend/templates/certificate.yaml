@@ -5,7 +5,7 @@ metadata:
   name: {{ .Values.certificate.name }}
   namespace: {{ .Values.certificate.namespace }}
   labels:
-    {{- include "weather.labels" . | nindent 4 }}
+    {{- include "backend.labels" . | nindent 4 }}
 spec:
   secretName: {{ .Values.certificate.secretName }}
   issuerRef:

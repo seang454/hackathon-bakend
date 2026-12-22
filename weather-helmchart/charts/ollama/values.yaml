@@ -1,0 +1,23 @@
+image:
+  repository: ollama/ollama
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 11434
+
+model: nomic-embed-text
+
+persistence:
+  enabled: true
+  size: 5Gi
+  storageClass: "longhorn"
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 1500m
+    memory: 2Gi

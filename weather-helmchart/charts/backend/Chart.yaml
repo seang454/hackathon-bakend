@@ -1,0 +1,6 @@
+apiVersion: v2
+name: backend
+description: Spring Boot 4 + Spring AI 2.0 backend subchart (Traefik Gateway API + ordered initContainers)
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
