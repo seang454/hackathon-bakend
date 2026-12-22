@@ -16,6 +16,9 @@ spec:
       labels:
         {{- include "minio.selectorLabels" . | nindent 8 }}
     spec:
+      securityContext:
+        fsGroup: 1001
+        fsGroupChangePolicy: OnRootMismatch
       containers:
         - name: minio
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
@@ -24,7 +27,7 @@ spec:
             - minio
           args:
             - server
-            - /data
+            - /data/minio
             - --console-address
             - ":9001"
           ports:
