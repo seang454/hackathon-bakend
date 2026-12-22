@@ -34,7 +34,7 @@ public class AlertRule {
     private String locationCode;
 
     @Column(nullable = false, length = 32)
-    private String metric; // TEMP_C | PRECIP_MM | PM25 | UV | FLOOD_DISCHARGE
+    private String metric; // TEMP_C | PRECIP_MM | PM25 | UV | WIND_KPH
 
     @Column(nullable = false)
     private double threshold;

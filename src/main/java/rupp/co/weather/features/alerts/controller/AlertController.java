@@ -30,8 +30,9 @@ public class AlertController {
     private final AlertService alertService;
 
     @GetMapping
-    public List<WeatherAlert> listAlerts(@RequestParam(required = false) String code) {
-        return alertService.listActiveAlerts(code);
+    public List<WeatherAlert> listAlerts(@AuthenticationPrincipal JwtService.JwtPrincipal principal,
+                                         @RequestParam(required = false) String code) {
+        return alertService.listActiveAlerts(code, principal == null ? null : principal.userId());
     }
 
     @GetMapping("/rules")

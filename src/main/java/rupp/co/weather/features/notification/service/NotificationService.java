@@ -6,7 +6,8 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
-import org.springframework.scheduling.annotation.Async;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import rupp.co.weather.common.cleaning.DataCleaner;
 import rupp.co.weather.common.exceptions.ApiException;
@@ -78,14 +79,52 @@ public class NotificationService {
         return logRepository.findTop50ByOrderBySentAtDesc();
     }
 
-    @Async
-    public void notifyLocationSubscribers(String locationCode, String messageEn, String messageKh) {
-        List<NotificationSubscription> subs = subscriptionRepository.findByLocationCodeAndActiveTrue(locationCode);
-        for (NotificationSubscription sub : subs) {
-            String msg = "en".equalsIgnoreCase(sub.getLanguage()) ? messageEn : messageKh + "\n\n" + messageEn;
-            deliver(sub.getId(), sub.getChannel(), sub.getTarget(), "Cambodia Weather Alert", msg);
+    private final JdbcTemplate jdbc;
+
+    // Lease one job at a time. A crash after sending may cause a duplicate on retry.
+    @Scheduled(fixedDelay = 10000)
+    public void drainDeliveries() {
+        jdbc.update("""
+                DELETE FROM alert_deliveries d USING weather_alerts a
+                WHERE a.id = d.alert_id AND a.triggered_at < now() - interval '3 hours'
+                """);
+        for (int i = 0; i < 30; i++) {
+            var jobs = jdbc.queryForList("""
+                    UPDATE alert_deliveries SET due_at = now() + interval '5 minutes', attempts = attempts + 1
+                    WHERE id = (SELECT id FROM alert_deliveries WHERE due_at <= now()
+                                ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    RETURNING id
+                    """, Long.class);
+            if (jobs.isEmpty()) return;
+            Long id = jobs.getFirst();
+            var results = jdbc.query("""
+                    SELECT s.id, s.channel, s.target, s.language, a.message_en, a.message_kh, d.attempts
+                    FROM alert_deliveries d JOIN notification_subscriptions s ON s.id = d.subscription_id
+                    JOIN weather_alerts a ON a.id = d.alert_id JOIN alert_rules r ON r.id = a.rule_id
+                    WHERE d.id = ? AND s.active AND r.active AND a.active AND d.attempts <= 4
+                      AND s.location_code = r.location_code AND (r.user_id IS NULL OR s.user_id = r.user_id)
+                    """, (rs, row) -> new Delivery(rs.getLong(1), rs.getString(2), rs.getString(3),
+                            rs.getString(4), rs.getString(5), rs.getString(6), rs.getInt(7)), id);
+            if (!results.isEmpty()) {
+                Delivery job = results.getFirst();
+                String msg = "en".equalsIgnoreCase(job.language()) ? job.en() : job.kh() + "\n\n" + job.en();
+                NotificationLog result = deliver(job.subscription(), job.channel(), job.target(), "Cambodia Weather Alert", msg);
+                if (retry(result.getStatus(), job.attempt())) {
+                    jdbc.update("UPDATE alert_deliveries SET due_at = now() + ? * interval '1 minute' WHERE id = ?",
+                            1 << (job.attempt() - 1), id);
+                    continue;
+                }
+            }
+            jdbc.update("DELETE FROM alert_deliveries WHERE id = ?", id);
         }
     }
+
+    static boolean retry(String status, int attempt) {
+        return !"SENT".equals(status) && attempt < 4;
+    }
+
+    private record Delivery(long subscription, String channel, String target, String language,
+                            String en, String kh, int attempt) {}
 
     public NotificationLog sendDirect(String channel, String target, String subject, String message) {
         String normalized = channel.trim().toUpperCase();

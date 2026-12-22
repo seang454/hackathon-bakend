@@ -56,6 +56,15 @@ tasks.named('jar') {
 	enabled = false
 }
 
+// Mockito inline mocks need instrumentation even when the JVM disallows dynamic attach.
+configurations {
+    mockitoAgent
+}
+dependencies {
+    mockitoAgent('org.mockito:mockito-core') { transitive = false }
+}
+
 tasks.named('test') {
+    jvmArgs "-javaagent:${configurations.mockitoAgent.singleFile}"
 	useJUnitPlatform()
 }

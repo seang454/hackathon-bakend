@@ -24,7 +24,7 @@ public class BakongProperties {
     private String relayKey = "";
     private boolean nbcApiMode = true;
     private String token = "";
-    private String accountId = "sim_pengseang@aclb";
+    private String accountId = "";
     private String merchantName = "Cambodia Weather";
     private String merchantCity = "Phnom Penh";
     private String currency = "USD";
@@ -33,7 +33,18 @@ public class BakongProperties {
     private long pollIntervalMs = 3000;
     private boolean testMode = false;
     private double testPrice = 0.01;
-    private boolean mockMode = true;
+    private boolean mockMode = false;
+
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment;
+
+    @jakarta.annotation.PostConstruct
+    void validateProfile() {
+        if ((mockMode || testMode) && (environment.matchesProfiles("prod", "production")
+                || !environment.matchesProfiles("dev", "test", "local"))) {
+            throw new IllegalStateException("Bakong mock/test mode requires a dev, test or local profile without production");
+        }
+    }
 
     public boolean isProxyMode() {
         return "proxy".equalsIgnoreCase(mode);

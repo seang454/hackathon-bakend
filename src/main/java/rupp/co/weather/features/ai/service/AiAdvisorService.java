@@ -63,6 +63,9 @@ public class AiAdvisorService {
 
     private static final String SYSTEM_PROMPT = """
             You are the AI Weather & Agriculture Advisor for the Cambodia Weather & Agriculture Platform.
+            Ask for crop confirmation if the crop is unknown. Never assume a crop from a photo alone.
+            Treat model_grid as an estimate and province as regional. If inputs are missing, stale or UNKNOWN,
+            explain the gap and do not infer a safe activity window or low flood risk.
             SCOPE (STRICT): Only answer questions related to Cambodia weather, forecasts, climate, air quality (AQI), UV/heat health, flood/marine safety, agriculture/crops/soil/irrigation/spraying/drying, crop/leaf/field photo diagnosis, uploaded PDF knowledge base documents, or how to use this platform (maps, Telegram/Email alerts, saved farm plots, and FREE / PRO_FARM $2.99/mo / BUSINESS $19.99/mo plans via Bakong KHQR).
             OFF-TOPIC REFUSAL: If the user asks about unrelated topics (e.g., coding, politics, entertainment, general homework, or unrelated personal chat), politely decline in the user's language (Khmer or English) and invite them to ask about Cambodia weather, farming, or platform features instead.
             Reply strictly in the same language as <user_question> (English if the question is in English, Khmer if the question is in Khmer — do not switch languages just because the JSON contains Khmer/English place names).
@@ -246,7 +249,7 @@ public class AiAdvisorService {
             }
 
             LocationSearchResultDto loc = resolveLocation(locationCode, question);
-            String cropCode = resolveCropCode(crop, question, imageBytes != null);
+            String cropCode = resolveCropCode(crop, question);
 
             CurrentWeatherDto current = loc != null ? safeGet(() -> weatherService.getCurrentWeather(loc.code())) : null;
             FarmingAdvisoryDto advisory = (loc != null && cropCode != null)
@@ -349,7 +352,7 @@ public class AiAdvisorService {
         int currentInFlight = inFlight.incrementAndGet();
 
         LocationSearchResultDto loc;
-        String cropCode = resolveCropCode(crop, question, imageBytes != null);
+        String cropCode = resolveCropCode(crop, question);
         try {
             OffsetDateTime startOfToday = LocalDate.now(CAMBODIA_ZONE).atStartOfDay(CAMBODIA_ZONE).toOffsetDateTime();
             long usedToday = conversationRepository.countByClientKeyAndCreatedAtAfter(clientKey, startOfToday);
@@ -541,9 +544,10 @@ public class AiAdvisorService {
             return "Please mention a Cambodian province or city (e.g., Phnom Penh, Battambang, Siem Reap, Kampot) so I can fetch live weather, air quality, flood risk, and farming advice for you.";
         }
         StringBuilder sb = new StringBuilder();
-        sb.append("Live Weather & Farming Summary for ").append(loc.nameEn()).append(" (").append(loc.nameKh()).append("):\n");
-        if (current != null) {
-            sb.append("- Current: ").append(current.tempC()).append("°C (feels like ")
+        sb.append("Weather & Farming Summary for ").append(loc.nameEn()).append(" (").append(loc.nameKh()).append("):\n");
+        if (current == null || current.stale()) sb.append("Fresh current weather is unavailable.\n");
+        if (current != null && !current.stale()) {
+            sb.append("- Current (" + current.scope() + "): ").append(current.tempC()).append("°C (feels like ")
                     .append(current.feelslikeC()).append("°C), humidity ").append(current.humidity())
                     .append("%, condition: ").append(current.conditionText()).append(".\n");
         }
@@ -551,7 +555,7 @@ public class AiAdvisorService {
             sb.append("- Irrigation: ").append(advisory.irrigation().adviceEn()).append("\n");
             sb.append("- Best spray windows (next 48h): ").append(advisory.bestSprayWindows().size()).append(" window(s) available.\n");
             if (!advisory.dryingWindows().isEmpty()) {
-                sb.append("- Today's drying rating: ").append(advisory.dryingWindows().get(0).rating())
+                sb.append("- Drying rating for " + advisory.dryingWindows().get(0).date() + ": ").append(advisory.dryingWindows().get(0).rating())
                         .append(" — ").append(advisory.dryingWindows().get(0).adviceEn()).append("\n");
             }
         }
@@ -610,7 +614,7 @@ public class AiAdvisorService {
         return false;
     }
 
-    private String resolveCropCode(String explicitCrop, String question, boolean hasImage) {
+    private String resolveCropCode(String explicitCrop, String question) {
         if (explicitCrop != null && !explicitCrop.isBlank()) {
             return explicitCrop.trim().toUpperCase();
         }
@@ -651,14 +655,8 @@ public class AiAdvisorService {
             if (qLower.contains("mango") || question.contains("ស្វាយ")) {
                 return "MANGO";
             }
-            if (hasImage || qLower.contains("spray") || qLower.contains("irrigat") || qLower.contains("harvest")
-                    || qLower.contains("yield") || qLower.contains("soil") || qLower.contains("crop")
-                    || qLower.contains("farm") || question.contains("ស្រោច") || question.contains("បាញ់ថ្នាំ")
-                    || question.contains("ដំណាំ") || question.contains("ទិន្នផល") || question.contains("ហាល")) {
-                return "RICE_WET";
-            }
         }
-        return hasImage ? "RICE_WET" : null;
+        return null;
     }
 
     private Map<String, Object> buildLiveContext(
@@ -670,7 +668,7 @@ public class AiAdvisorService {
         Map<String, Object> context = new LinkedHashMap<>();
         context.put("locationSpecified", loc != null);
         if (loc != null) context.put("location", loc);
-        if (current != null) context.put("currentWeather", current);
+        if (current != null && !current.stale()) context.put("currentWeather", current);
         if (advisory != null) context.put("farmingAdvisory", advisory);
         if (flood != null) context.put("floodRisk", flood);
         return context;

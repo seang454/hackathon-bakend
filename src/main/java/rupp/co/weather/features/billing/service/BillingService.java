@@ -66,6 +66,10 @@ public class BillingService {
 
     @Transactional
     public CheckoutResponseDto createKhqrCheckout(Long userId, CheckoutRequestDto req) {
+        if (!bakongProperties.isMockMode() && (!bakongProperties.isEnabled()
+                || bakongProperties.getToken().isBlank() || bakongProperties.getAccountId().isBlank())) {
+            throw ApiException.serviceUnavailable("Payment verification is not configured");
+        }
         String code = req.planCode().trim().toUpperCase();
         SubscriptionPlan plan = planRepository.findById(code)
                 .orElseThrow(() -> ApiException.notFound("Plan not found: " + code));
@@ -74,7 +78,8 @@ public class BillingService {
         }
 
         String billNumber = "CW-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
-        String currency = bakongProperties.getCurrency();
+        String currency = bakongProperties.getCurrency().trim().toUpperCase(java.util.Locale.ROOT);
+        if (!List.of("USD", "KHR").contains(currency)) throw ApiException.serviceUnavailable("Unsupported currency");
         double baseUsd = bakongProperties.isTestMode() ? bakongProperties.getTestPrice() : plan.getPriceUsd();
         double amount = "KHR".equalsIgnoreCase(currency) ? Math.round(baseUsd * 4100.0) : baseUsd;
 
@@ -121,35 +126,13 @@ public class BillingService {
             return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PAID", true, tx.getPaidAt(), tx.getExpiresAt(), "Payment already verified.");
         }
 
-        if (tx.getExpiresAt().isBefore(OffsetDateTime.now())) {
-            tx.setStatus("EXPIRED");
-            transactionRepository.save(tx);
-            return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "EXPIRED", false, null, tx.getExpiresAt(), "KHQR code has expired. Please create a new checkout.");
+        if (!"PENDING".equals(tx.getStatus())) return statusOf(tx);
+        if (!tx.getExpiresAt().isAfter(OffsetDateTime.now())) {
+            transactionTemplate.executeWithoutResult(status -> transactionRepository.expirePending(tx.getId()));
+            return reload(tx);
         }
 
-        if (bakongProperties.isMockMode()) {
-            OffsetDateTime now = OffsetDateTime.now();
-            Boolean newlyActivated = transactionTemplate.execute(status -> {
-                int updated = transactionRepository.markPaidIfPending(tx.getMd5(), userId, now, "{\"mock\":true}");
-                if (updated == 1) {
-                    SubscriptionPlan plan = planRepository.findById(tx.getPlanCode()).orElseThrow();
-                    subscriptionRepository.save(UserSubscription.builder()
-                            .userId(userId)
-                            .planCode(plan.getCode())
-                            .status("ACTIVE")
-                            .startsAt(now)
-                            .expiresAt(now.plusDays(plan.getDurationDays()))
-                            .createdAt(now)
-                            .build());
-                    return true;
-                }
-                return false;
-            });
-            String msg = Boolean.TRUE.equals(newlyActivated)
-                    ? "Mock payment confirmed! Subscription activated."
-                    : "Payment already verified.";
-            return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PAID", true, now, tx.getExpiresAt(), msg);
-        }
+        if (bakongProperties.isMockMode()) return activate(tx, "{\"mock\":true}");
 
         // Perform external Bakong HTTP call outside any database transaction
         JsonNode bakongRes = bakongClient.checkTransactionByMd5(tx.getMd5());
@@ -158,53 +141,46 @@ public class BillingService {
                     "Waiting for payment (set BAKONG_ENABLED=true and BAKONG_TOKEN to verify live with Bakong).");
         }
 
-        int responseCode = bakongRes.path("responseCode").asInt(-1);
-        if (responseCode == 0) {
-            JsonNode data = bakongRes.path("data");
-            if (data.has("amount") && data.get("amount").isNumber()) {
-                double paidAmount = data.get("amount").asDouble();
-                if (Math.abs(paidAmount - tx.getAmount()) > 0.01) {
-                    log.warn("Bakong amount mismatch for md5={}: expected={}, got={}", tx.getMd5(), tx.getAmount(), paidAmount);
-                    return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "FAILED", false, null, tx.getExpiresAt(),
-                            "Paid amount does not match expected plan price.");
-                }
+        if (bakongRes.path("responseCode").isIntegralNumber() && bakongRes.path("responseCode").asInt() == 0) {
+            if (!matchesPayment(tx, bakongRes.path("data"), bakongProperties.getAccountId())) {
+                return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "FAILED", false, null, tx.getExpiresAt(),
+                        "Payment details missing or inconsistent.");
             }
-            if (data.has("currency") && !data.get("currency").isNull()) {
-                String paidCurrency = data.get("currency").asString();
-                if (!tx.getCurrency().equalsIgnoreCase(paidCurrency)) {
-                    log.warn("Bakong currency mismatch for md5={}: expected={}, got={}", tx.getMd5(), tx.getCurrency(), paidCurrency);
-                    return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "FAILED", false, null, tx.getExpiresAt(),
-                            "Paid currency does not match expected currency.");
-                }
-            }
-
-            OffsetDateTime now = OffsetDateTime.now();
-            Boolean newlyActivated = transactionTemplate.execute(status -> {
-                int updated = transactionRepository.markPaidIfPending(tx.getMd5(), userId, now, bakongRes.toString());
-                if (updated == 1) {
-                    SubscriptionPlan plan = planRepository.findById(tx.getPlanCode()).orElseThrow();
-                    subscriptionRepository.save(UserSubscription.builder()
-                            .userId(userId)
-                            .planCode(plan.getCode())
-                            .status("ACTIVE")
-                            .startsAt(now)
-                            .expiresAt(now.plusDays(plan.getDurationDays()))
-                            .createdAt(now)
-                            .build());
-                    return true;
-                }
-                return false;
-            });
-
-            String msg = Boolean.TRUE.equals(newlyActivated)
-                    ? "Payment confirmed! Subscription activated."
-                    : "Payment already verified.";
-            return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PAID", true, now, tx.getExpiresAt(), msg);
+            return activate(tx, bakongRes.toString());
         }
 
-        tx.setBakongResponse(bakongRes.toString());
-        transactionRepository.save(tx);
         return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PENDING", false, null, tx.getExpiresAt(),
                 bakongRes.path("responseMessage").asString("Payment not received yet."));
+    }
+
+    static boolean matchesPayment(PaymentTransaction tx, JsonNode data, String merchant) {
+        JsonNode amount = data.path("amount");
+        return merchant != null && !merchant.isBlank() && merchant.trim().equals(data.path("toAccountId").asString(""))
+                && tx.getCurrency().equalsIgnoreCase(data.path("currency").asString(""))
+                && amount.isNumber() && Double.isFinite(amount.asDouble()) && tx.getAmount() > 0
+                && amount.decimalValue().compareTo(java.math.BigDecimal.valueOf(tx.getAmount())) == 0;
+    }
+
+    private PaymentStatusDto activate(PaymentTransaction tx, String response) {
+        transactionTemplate.executeWithoutResult(status -> {
+            OffsetDateTime now = OffsetDateTime.now();
+            if (transactionRepository.markPaidIfPending(tx.getMd5(), tx.getUserId(), now, response) == 1) {
+                SubscriptionPlan plan = planRepository.findById(tx.getPlanCode()).orElseThrow();
+                subscriptionRepository.save(UserSubscription.builder()
+                        .userId(tx.getUserId()).planCode(plan.getCode()).status("ACTIVE")
+                        .startsAt(now).expiresAt(now.plusDays(plan.getDurationDays())).createdAt(now).build());
+            }
+        });
+        return reload(tx);
+    }
+
+    private PaymentStatusDto reload(PaymentTransaction tx) {
+        return statusOf(transactionRepository.findByMd5AndUserId(tx.getMd5(), tx.getUserId()).orElseThrow());
+    }
+
+    private PaymentStatusDto statusOf(PaymentTransaction tx) {
+        boolean paid = "PAID".equals(tx.getStatus());
+        return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), tx.getStatus(), paid, tx.getPaidAt(),
+                tx.getExpiresAt(), paid ? "Payment verified." : "Payment status: " + tx.getStatus());
     }
 }

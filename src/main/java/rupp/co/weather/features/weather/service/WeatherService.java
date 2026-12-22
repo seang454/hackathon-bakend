@@ -48,7 +48,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RequiredArgsConstructor
 public class WeatherService {
 
-    private static final Duration WEATHER_STALE_AFTER = Duration.ofHours(2);
     private static final Duration FORECAST_REFRESH_AFTER = Duration.ofHours(2);
 
     private final DataEfClient dataEfClient;
@@ -69,10 +68,20 @@ public class WeatherService {
     private final AtomicBoolean uvSyncRunning = new AtomicBoolean(false);
     private final AtomicBoolean forecastSyncRunning = new AtomicBoolean(false);
 
-    @Cacheable(value = "currentWeather", key = "#code")
+    // Do not reuse a model hour across the local hour boundary or cache past the freshness cutoff.
+    @Cacheable(value = "currentWeather", key = "#code + ':' + T(java.time.Instant).now().getEpochSecond() / 3600L",
+            unless = "#result.stale() || #result.fetchedAt().isBefore(T(java.time.OffsetDateTime).now().minusMinutes(90))")
     public CurrentWeatherDto getCurrentWeather(String code) {
         LocationSearchResultDto loc = locationService.getByCode(code);
         String provinceCode = loc.provinceCode();
+        if (!loc.code().equals(provinceCode) && loc.lat() != null && loc.lng() != null) {
+            try {
+                CurrentWeatherDto local = localEstimate(loc, getForecast(code));
+                if (local != null) return local;
+            } catch (RuntimeException ex) {
+                log.warn("Local estimate unavailable for {}; using province data", code);
+            }
+        }
 
         WeatherSnapshot snapshot = weatherRepository.findTopByProvinceCodeOrderByFetchedAtDesc(provinceCode)
                 .orElseGet(() -> fetchAndSaveProvinceWeather(provinceCode, false));
@@ -84,8 +93,10 @@ public class WeatherService {
         AqiSnapshot aqi = aqiRepository.findTopByProvinceCodeOrderByFetchedAtDesc(provinceCode).orElse(null);
         UvSnapshot uvSnap = uvRepository.findTopByProvinceCodeOrderByFetchedAtDesc(provinceCode).orElse(null);
 
+        if (aqi != null && !ForecastQuality.fresh(aqi.getFetchedAt())) aqi = null;
+        if (uvSnap != null && !ForecastQuality.fresh(uvSnap.getFetchedAt())) uvSnap = null;
         Double uvValue = uvSnap != null && uvSnap.getUv() != null ? uvSnap.getUv() : snapshot.getUv();
-        boolean stale = snapshot.getFetchedAt().isBefore(OffsetDateTime.now().minus(WEATHER_STALE_AFTER));
+        boolean stale = !ForecastQuality.fresh(snapshot.getFetchedAt());
 
         CurrentWeatherDto.AqiSummary aqiSummary = aqi == null ? null : new CurrentWeatherDto.AqiSummary(
                 aqi.getPm25(), aqi.getPm10(), aqi.getCo(), aqi.getNo2(),
@@ -121,13 +132,68 @@ public class WeatherService {
         );
     }
 
-    @Cacheable(value = "forecastByCode", key = "#code")
+    private CurrentWeatherDto localEstimate(LocationSearchResultDto loc, ForecastDto forecast) {
+        if (!ForecastQuality.usable(forecast)) return null;
+        JsonNode hourly = forecast.forecast().path("hourly");
+        int index = ForecastQuality.currentHour(hourly);
+        if (index < 0) return null;
+        java.util.function.Function<String, Double> at = field -> ForecastQuality.value(hourly.get(field), index);
+        Double temp = at.apply("temperature_2m");
+        if (temp == null) return null;
+        Double humidity = at.apply("relative_humidity_2m");
+        Double clouds = at.apply("cloud_cover");
+        Double visibility = at.apply("visibility");
+        Double degrees = at.apply("wind_direction_10m");
+        Double day = at.apply("is_day");
+        CurrentWeatherDto.AqiSummary air = null;
+        try {
+            JsonNode aq = openMeteoClient.getAirQuality(loc.lat(), loc.lng()).path("hourly");
+            int hour = ForecastQuality.currentHour(aq);
+            if (hour >= 0) {
+                air = new CurrentWeatherDto.AqiSummary(ForecastQuality.value(aq.get("pm2_5"), hour),
+                        ForecastQuality.value(aq.get("pm10"), hour), ForecastQuality.value(aq.get("carbon_monoxide"), hour),
+                        ForecastQuality.value(aq.get("nitrogen_dioxide"), hour), ForecastQuality.value(aq.get("ozone"), hour),
+                        null, null, null);
+            }
+        } catch (RuntimeException ex) {
+            log.debug("Local air quality unavailable for {}", loc.code());
+        }
+        return new CurrentWeatherDto(loc.code(), loc.level(), loc.nameEn(), loc.nameKh(), loc.provinceCode(),
+                "Open-Meteo", "model_grid", temp, at.apply("apparent_temperature"),
+                humidity == null ? null : humidity.intValue(), at.apply("precipitation"), at.apply("wind_speed_10m"),
+                degrees == null ? null : Math.round(degrees) + "°", at.apply("wind_gusts_10m"),
+                at.apply("surface_pressure"), visibility == null ? null : visibility / 1000,
+                clouds == null ? null : clouds.intValue(), at.apply("uv_index"), day == null ? null : day == 1,
+                condition(at.apply("weather_code")), null, air, hourly.path("time").path(index).asString(),
+                forecast.fetchedAt(), false);
+    }
+
+    private String condition(Double code) {
+        if (code == null) return null;
+        return switch (code.intValue()) {
+            case 0 -> "Clear";
+            case 1 -> "Mainly clear";
+            case 2 -> "Partly cloudy";
+            case 3 -> "Overcast";
+            case 45, 48 -> "Fog";
+            case 51, 53, 55, 56, 57 -> "Drizzle";
+            case 61, 63, 65, 66, 67 -> "Rain";
+            case 80, 81, 82 -> "Rain showers";
+            case 95, 96, 99 -> "Thunderstorm";
+            default -> null;
+        };
+    }
+
+    @Cacheable(value = "forecastByCode", key = "#code + ':' + T(java.time.Instant).now().getEpochSecond() / 3600L",
+            unless = "#result.stale() || #result.fetchedAt().isBefore(T(java.time.OffsetDateTime).now().minusMinutes(90))")
     public ForecastDto getForecast(String code) {
         LocationSearchResultDto loc = locationService.getByCode(code);
         requireCoordinates(loc);
 
         ForecastSnapshot existing = forecastRepository.findById(loc.code()).orElse(null);
         boolean needsRefresh = existing == null
+                || !existing.getFetchedAt().atZoneSameInstant(ForecastQuality.CAMBODIA).toLocalDate()
+                        .equals(java.time.LocalDate.now(ForecastQuality.CAMBODIA))
                 || existing.getFetchedAt().isBefore(OffsetDateTime.now().minus(FORECAST_REFRESH_AFTER));
 
         ForecastSnapshot active = existing;
@@ -183,9 +249,9 @@ public class WeatherService {
                 .toList();
     }
 
-    @Cacheable(value = "currentWeather", key = "'health:' + #code")
     public HealthGuideDto getHealthGuide(String code) {
         CurrentWeatherDto current = getCurrentWeather(code);
+        if (current.stale()) throw ApiException.serviceUnavailable("Current weather is outdated");
         Double feels = current.feelslikeC() != null ? current.feelslikeC() : current.tempC();
         Double uv = current.uv();
         Double pm25 = current.aqi() != null ? current.aqi().pm25() : null;
@@ -193,7 +259,7 @@ public class WeatherService {
         List<String> adviceEn = new ArrayList<>();
         List<String> adviceKh = new ArrayList<>();
 
-        String heatLevel = "NORMAL";
+        String heatLevel = feels == null ? "UNKNOWN" : "NORMAL";
         if (feels != null && feels >= 38.0) {
             heatLevel = "DANGEROUS";
             adviceEn.add("Extreme heat (" + feels + "°C feels-like): avoid strenuous outdoor farm work between 11:00 and 15:00 and hydrate often.");
@@ -204,7 +270,7 @@ public class WeatherService {
             adviceKh.add("អាកាសធាតុក្តៅ (" + feels + "°C)៖ សូមសម្រាកក្នុងម្លប់ និងពិសាទឹកឱ្យបានគ្រប់គ្រាន់។");
         }
 
-        String uvLevel = "LOW";
+        String uvLevel = uv == null ? "UNKNOWN" : "LOW";
         if (uv != null && uv >= 8.0) {
             uvLevel = "VERY_HIGH";
             adviceEn.add("Very high UV (" + uv + "): wear a hat, long sleeves, and sun protection outdoors.");
@@ -215,7 +281,7 @@ public class WeatherService {
             adviceKh.add("កាំរស្មី UV ខ្ពស់ (" + uv + ")៖ សូមកាត់បន្ថយការត្រូវកម្តៅថ្ងៃពេលថ្ងៃត្រង់។");
         }
 
-        String aqiLevel = "GOOD";
+        String aqiLevel = pm25 == null ? "UNKNOWN" : "GOOD";
         if (pm25 != null && pm25 >= 55.5) {
             aqiLevel = "UNHEALTHY";
             adviceEn.add("Unhealthy air quality (PM2.5: " + pm25 + " µg/m³): wear a mask outdoors and limit prolonged exposure.");
@@ -226,6 +292,10 @@ public class WeatherService {
             adviceKh.add("ក្រុមមនុស្សងាយរងគ្រោះគួរកាត់បន្ថយសកម្មភាពក្រៅផ្ទះយូរ (PM2.5: " + pm25 + " µg/m³)។");
         }
 
+        if (feels == null || uv == null || pm25 == null) {
+            adviceEn.add("Some measurements are unavailable.");
+            adviceKh.add("ទិន្នន័យមួយចំនួនមិនមានទេ។");
+        }
         if (adviceEn.isEmpty()) {
             adviceEn.add("Conditions are generally comfortable for outdoor activities and fieldwork.");
             adviceKh.add("អាកាសធាតុល្អប្រសើរសម្រាប់សកម្មភាពក្រៅផ្ទះ និងការងារកសិកម្ម។");
@@ -301,7 +371,7 @@ public class WeatherService {
         return openMeteoClient.getAirQuality(loc.lat(), loc.lng());
     }
 
-    @Cacheable(value = "floodByCode", key = "#code")
+    @Cacheable(value = "floodByCode", key = "#code + ':' + T(java.time.Instant).now().getEpochSecond() / 3600L")
     public JsonNode getFloodForecast(String code) {
         LocationSearchResultDto loc = locationService.getByCode(code);
         requireCoordinates(loc);
@@ -369,7 +439,7 @@ public class WeatherService {
                         Double pm10 = doubleVal(data, "pm10");
                         Integer usEpa = intVal(data, "us-epa-index", "us_epa_index");
                         AqiSnapshot latest = aqiRepository.findTopByProvinceCodeOrderByFetchedAtDesc(p.getCode()).orElse(null);
-                        if (latest != null
+                        if (latest != null && latest.getFetchedAt().isAfter(OffsetDateTime.now().minusHours(1))
                                 && Objects.equals(latest.getPm25(), pm25)
                                 && Objects.equals(latest.getPm10(), pm10)
                                 && Objects.equals(latest.getUsEpaIndex(), usEpa)) {
@@ -423,7 +493,8 @@ public class WeatherService {
                         String lastUpdated = textVal(data, "last_updated");
                         UvSnapshot latest = uvRepository.findTopByProvinceCodeOrderByFetchedAtDesc(p.getCode()).orElse(null);
                         boolean sameTimestamp = latest != null && lastUpdated != null && lastUpdated.equals(latest.getLastUpdated());
-                        boolean sameValue = latest != null && lastUpdated == null && Objects.equals(latest.getUv(), uv);
+                        boolean sameValue = latest != null && latest.getFetchedAt().isAfter(OffsetDateTime.now().minusHours(1))
+                                && lastUpdated == null && Objects.equals(latest.getUv(), uv);
                         if (sameTimestamp || sameValue) {
                             unchanged++;
                         } else {

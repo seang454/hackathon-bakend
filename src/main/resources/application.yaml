@@ -65,6 +65,9 @@ spring:
     username: ${MAIL_USERNAME:pengseangsim210@gmail.com}
     password: ${MAIL_PASSWORD:}
     properties:
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 15000
+      mail.smtp.writetimeout: 15000
       mail.smtp.auth: ${MAIL_SMTP_AUTH:true}
       mail.smtp.starttls.enable: ${MAIL_SMTP_STARTTLS:true}
 
@@ -157,7 +160,7 @@ app:
       relay-key: ${BAKONG_RELAY_KEY:}
       nbc-api-mode: ${BAKONG_NBC_API_MODE:true}
       token: ${BAKONG_TOKEN:}
-      account-id: ${BAKONG_ACCOUNT_ID:sim_pengseang@aclb}
+      account-id: ${BAKONG_ACCOUNT_ID:}
       merchant-name: ${BAKONG_MERCHANT_NAME:Cambodia Weather}
       merchant-city: ${BAKONG_MERCHANT_CITY:Phnom Penh}
       currency: ${BAKONG_CURRENCY:USD}
@@ -166,7 +169,7 @@ app:
       poll-interval-ms: ${BAKONG_POLL_INTERVAL_MS:3000}
       test-mode: ${BAKONG_TEST_MODE:false}
       test-price: ${BAKONG_TEST_PRICE:0.01}
-      mock-mode: ${BAKONG_MOCK_MODE:true}
+      mock-mode: ${BAKONG_MOCK_MODE:false}
 
   ai:
     enabled: ${AI_ENABLED:false}

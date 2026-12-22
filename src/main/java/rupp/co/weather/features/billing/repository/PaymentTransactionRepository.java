@@ -13,11 +13,15 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     Optional<PaymentTransaction> findByMd5AndUserId(String md5, Long userId);
 
-    @Modifying
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE PaymentTransaction t SET t.status = 'EXPIRED' WHERE t.id = :id AND t.status = 'PENDING'")
+    int expirePending(@Param("id") Long id);
+
+    @Modifying(clearAutomatically = true)
     @Query("""
             UPDATE PaymentTransaction t
             SET t.status = 'PAID', t.paidAt = :paidAt, t.bakongResponse = :bakongResponse
-            WHERE t.md5 = :md5 AND t.userId = :userId AND t.status = 'PENDING'
+            WHERE t.md5 = :md5 AND t.userId = :userId AND t.status = 'PENDING' AND t.expiresAt > :paidAt
             """)
     int markPaidIfPending(
             @Param("md5") String md5,

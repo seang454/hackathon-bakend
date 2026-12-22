@@ -27,6 +27,9 @@ public class WeatherAlert {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "rule_id")
+    private Long ruleId;
+
     @Column(name = "location_code", nullable = false, length = 8)
     private String locationCode;
 

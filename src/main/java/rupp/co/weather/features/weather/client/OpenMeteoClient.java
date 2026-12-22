@@ -23,7 +23,8 @@ public class OpenMeteoClient {
             "relative_humidity_2m",
             "precipitation_probability",
             "precipitation",
-            "weather_code",
+            "weather_code", "uv_index", "wind_direction_10m", "surface_pressure",
+            "visibility", "cloud_cover", "is_day",
             "wind_speed_10m",
             "wind_gusts_10m",
             "soil_temperature_0cm",
@@ -64,6 +65,7 @@ public class OpenMeteoClient {
                 .execute(() -> openMeteoRestClient.get().uri(uri).retrieve().body(String.class));
     }
 
+    @org.springframework.cache.annotation.Cacheable(value = "airQualityByCode", key = "#lat + '/' + #lng")
     public JsonNode getAirQuality(double lat, double lng) {
         URI uri = UriComponentsBuilder.fromUriString(properties.getAirQualityUrl())
                 .path("/v1/air-quality")
@@ -84,6 +86,7 @@ public class OpenMeteoClient {
                 .queryParam("latitude", lat)
                 .queryParam("longitude", lng)
                 .queryParam("daily", "river_discharge")
+                .queryParam("timezone", properties.getTimezone())
                 .build()
                 .encode()
                 .toUri();

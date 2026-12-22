@@ -3,14 +3,18 @@ package rupp.co.weather.features.alerts.repository;
 import org.springframework.data.jpa.repository.JpaRepository;
 import rupp.co.weather.features.alerts.domain.WeatherAlert;
 
-import java.time.OffsetDateTime;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Query;
 import java.util.List;
 
 public interface WeatherAlertRepository extends JpaRepository<WeatherAlert, Long> {
 
-    List<WeatherAlert> findTop50ByActiveTrueOrderByTriggeredAtDesc();
-
-    List<WeatherAlert> findTop20ByLocationCodeAndActiveTrueOrderByTriggeredAtDesc(String locationCode);
-
-    boolean existsByLocationCodeAndMetricAndTriggeredAtAfter(String locationCode, String metric, OffsetDateTime since);
+    @Query("""
+            SELECT a FROM WeatherAlert a JOIN AlertRule r ON r.id = a.ruleId
+            WHERE a.active = true AND r.active = true
+              AND (r.userId IS NULL OR r.userId = :userId)
+              AND (:code IS NULL OR a.locationCode = :code)
+            ORDER BY a.triggeredAt DESC
+            """)
+    List<WeatherAlert> visibleAlerts(Long userId, String code, Pageable page);
 }

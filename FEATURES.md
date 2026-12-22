@@ -1,5 +1,15 @@
 # Feature Architecture: Cambodia Weather & Agriculture Platform
 
+## Deployment and client changes for Flyway V11
+
+- Stop older alert schedulers during the upgrade. Flyway creates the queue at startup. Existing alerts without a rule remain in the database and are excluded from feeds because their ownership is ambiguous.
+- For subprovince queries, display `scope=model_grid` as an hourly Open-Meteo estimate. Display `scope=province` as a regional observation even when the requested code is a commune. A regional fallback cannot trigger a local rule.
+- Handle absent readings and null condition icons. Display `UNKNOWN` for unavailable health categories or incomplete seven-day flood estimates. Flood thresholds are preliminary and require local calibration.
+- Farming endpoints return HTTP 503 for stale forecasts. Show `INSUFFICIENT_DATA` for incomplete irrigation inputs. An empty window list means no qualifying period could be confirmed.
+- Live checkout requires `BAKONG_ENABLED=true`, a token and the intended merchant account ID. Verification requires numeric amount, currency and `toAccountId` matching the checkout and configured recipient. Confirm the relay response format in staging. Mock payments and test prices require an explicit dev, local or test Spring profile. Production profiles reject both modes.
+- Telegram and email jobs use the PostgreSQL `alert_deliveries` queue. The worker polls every ten seconds, checks subscription status again, and retries after 1, 2 and 4 minutes. Jobs expire after three hours. A process crash after a successful send can cause duplicate delivery.
+
+
 Detailed technical specification for all **11 implemented features** under `src/main/java/rupp/co/weather/features/` (see [TECH_STACK.md](TECH_STACK.md) for the tech stack, [DATA_MODEL.md](DATA_MODEL.md) for the 22-table ERD & Data Dictionary, and [AI_ADVISOR.md](AI_ADVISOR.md) for the Spring AI 2.0 Hybrid Dual-RAG flow).
 
 ---
@@ -11,7 +21,7 @@ Detailed technical specification for all **11 implemented features** under `src/
 | **1** | **`location/`** | Search all 25 provinces, districts, communes & villages in **Khmer & English**, find nearest location via GPS, and auto-sync Cambodia's official DataEF 2025 hierarchy via single-request bulk CSV (`/file`). |
 | **2** | **`weather/`** | Live DataEF weather, AQI & UV + 48h/7-day Open-Meteo forecasts (temp, rain, wind, soil moisture, ET0, VPD), heatwave/UV/PM2.5 health guide, coastal marine safety (Sihanoukville, Kampot, Kep, Koh Kong), 90-day history & live SSE updates. |
 | **3** | **`map/`** | Serves Cambodia Province, District & Commune GeoJSON borders + live color-coded map overlays (`temp`, `rain`, `aqi`, `uv`, `flood`) for interactive Leaflet maps. |
-| **4** | **`agriculture/`** | Turns live weather & soil forecasts into Khmer/English **irrigation advice** (`ET0` vs rain & soil moisture), safe **3-hour spray windows**, **5-day solar drying ratings**, and crop stress alerts for 6 Cambodian crops. |
+| **4** | **`agriculture/`** | Turns live weather & soil forecasts into Khmer/English **irrigation advice** (`ET0` vs rain & soil moisture), candidate **3-hour spray windows**, **5-day solar drying ratings**, and crop stress alerts for 6 Cambodian crops. |
 | **5** | **`alerts/`** | Evaluates custom & system weather thresholds (`TEMP_C`, `PRECIP_MM`, `UV`, `PM25`, `WIND_KPH`) with 3h deduplication cooldowns, plus **Mekong & Tonle Sap 7-day river flood risk** monitoring. |
 | **6** | **`notification/`** | Sends real-time Khmer/English weather & flood alerts via **Telegram Bot** (`@CambodiaWeatherAlertBot`) and **SMTP Email** on virtual threads with full delivery logs. |
 | **7** | **`analytics/`** | Ranks all 25 provinces (hottest, rainiest, cleanest air), compares 2–3 locations side-by-side, plots 7/30-day trends, and compares current weather against Open-Meteo historical climate archives to detect droughts. |
@@ -128,8 +138,8 @@ Detailed technical specification for all **11 implemented features** under `src/
 * **API Endpoints:**
   * `GET /api/v1/agriculture/crops` — list supported crops & Khmer/English names
   * `GET /api/v1/agriculture/advisory/{code}?crop={cropCode}` — full 7-day farming advisory aligned to current `Asia/Phnom_Penh` hour
-  * `GET /api/v1/agriculture/spray-windows/{code}` — safe/unsafe 3-hour spraying windows for the next 48h
-  * `GET /api/v1/agriculture/drying-windows/{code}` — 5-day solar drying & outdoor work windows
+  * `GET /api/v1/agriculture/spray-windows?code={code}` — candidate 3-hour spraying windows for the next 48h
+  * `GET /api/v1/agriculture/drying-windows?code={code}` — 5-day solar drying & outdoor work windows
 * **Connects to:** `location/` (commune/village coordinates) and `weather/` (Open-Meteo forecast & soil data).
 
 ---
@@ -138,13 +148,11 @@ Detailed technical specification for all **11 implemented features** under `src/
 
 * **Purpose:** Automatically detects hazardous weather or farming conditions and records active alerts.
 * **Internal Components:**
-  * `domain/AlertRule`: Configurable rule (`metric`: `TEMP_C`, `RAIN_MM`, `WIND_KPH`, `AQI`, `UV`, `FLOOD_RISK`, `DRY_SPELL`; `operator`: `GT`, `LT`; `threshold`; `severity`: `INFO`, `WARNING`, `CRITICAL`; `locationCode`; `cropCode`; `ownerId` nullable for global system rules).
-  * `domain/WeatherAlert`: Triggered alert instances (`ruleId`, `locationCode`, `messageKh`, `messageEn`, `severity`, `triggeredAt`, `expiresAt`, `active`).
-  * `service/AlertEvaluationService`: Called by `WeatherScheduler` right after new snapshots/forecasts are saved; evaluates rules, deduplicates active alerts (so the same alert isn't fired repeatedly every 30 min), and dispatches new alerts to `NotificationService`.
-  * `controller/AlertController`: Public read of active alerts + authenticated CRUD for custom rules.
+  * `AlertService` evaluates TEMP_C, PRECIP_MM, PM25, WIND_KPH and UV using an inclusive threshold.
+  * `AlertDispatch` atomically records a three-hour cooldown per rule, the alert and one queued delivery per eligible subscription. Only rules without an owner are public.
 * **API Endpoints:**
-  * `GET /api/v1/alerts/active?code={adminCode}` — currently active public alerts
-  * `GET /api/v1/alerts/history?code={adminCode}&days=7` — recent past alerts
+  * `GET /api/v1/alerts?code={adminCode}` returns public warnings plus the authenticated caller's personal alerts.
+  * `GET /api/v1/alerts/flood-risk?code={adminCode}` returns a preliminary seven-day estimate.
   * `POST /api/v1/alerts/rules` / `DELETE /api/v1/alerts/rules/{id}` — manage custom user alert rules (authenticated)
 * **Connects to:** `weather/` (triggered on sync), `agriculture/` (crop risk rules), `notification/` (sends alerts), `auth/` (user-owned rules).
 

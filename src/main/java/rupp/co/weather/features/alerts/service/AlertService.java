@@ -14,13 +14,15 @@ import rupp.co.weather.features.alerts.repository.AlertRuleRepository;
 import rupp.co.weather.features.alerts.repository.WeatherAlertRepository;
 import rupp.co.weather.features.location.dto.LocationSearchResultDto;
 import rupp.co.weather.features.location.service.LocationService;
-import rupp.co.weather.features.notification.service.NotificationService;
+import org.springframework.data.domain.PageRequest;
 import rupp.co.weather.features.weather.dto.CurrentWeatherDto;
 import rupp.co.weather.features.weather.dto.ForecastDto;
 import rupp.co.weather.features.weather.service.WeatherService;
 import tools.jackson.databind.JsonNode;
 
 import java.time.OffsetDateTime;
+
+import static rupp.co.weather.features.weather.service.ForecastQuality.*;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -37,7 +39,7 @@ public class AlertService {
     private final WeatherAlertRepository alertRepository;
     private final LocationService locationService;
     private final WeatherService weatherService;
-    private final NotificationService notificationService;
+    private final AlertDispatch dispatch;
 
     public AlertRule createRule(Long userId, AlertRuleRequestDto req) {
         String code = DataCleaner.normalizeAdminCode(req.locationCode());
@@ -45,6 +47,11 @@ public class AlertService {
             throw ApiException.badRequest("Invalid locationCode: " + req.locationCode());
         }
         String metric = req.metric().trim().toUpperCase();
+        locationService.getByCode(code);
+        if (!List.of("TEMP_C", "PRECIP_MM", "UV", "PM25", "WIND_KPH").contains(metric)
+                || !Double.isFinite(req.threshold())) {
+            throw ApiException.badRequest("Unsupported metric or threshold");
+        }
         String severity = (req.severity() == null || req.severity().isBlank())
                 ? "HIGH" : req.severity().trim().toUpperCase();
 
@@ -76,34 +83,41 @@ public class AlertService {
         ruleRepository.save(rule);
     }
 
-    public List<WeatherAlert> listActiveAlerts(String locationCode) {
+    public List<WeatherAlert> listActiveAlerts(String locationCode, Long userId) {
+        String code = null;
         if (locationCode != null && !locationCode.isBlank()) {
-            String code = DataCleaner.normalizeAdminCode(locationCode);
-            return alertRepository.findTop20ByLocationCodeAndActiveTrueOrderByTriggeredAtDesc(code);
+            code = DataCleaner.normalizeAdminCode(locationCode);
+            if (code == null) throw ApiException.badRequest("Invalid location code");
         }
-        return alertRepository.findTop50ByActiveTrueOrderByTriggeredAtDesc();
+        return alertRepository.visibleAlerts(userId, code, PageRequest.of(0, code == null ? 50 : 20));
     }
 
     public List<WeatherAlert> evaluateAllRules() {
+        return evaluateMetrics("TEMP_C", "PRECIP_MM", "UV", "PM25", "WIND_KPH");
+    }
+
+    public List<WeatherAlert> evaluateMetrics(String... metrics) {
+        List<String> selected = List.of(metrics);
         List<AlertRule> rules = ruleRepository.findByActiveTrueOrderByIdAsc();
         List<WeatherAlert> triggered = new ArrayList<>();
 
         for (AlertRule rule : rules) {
+            if (!selected.contains(rule.getMetric())) continue;
             try {
                 CurrentWeatherDto current = weatherService.getCurrentWeather(rule.getLocationCode());
+                if (current.stale() || ("province".equals(current.scope())
+                        && !current.locationCode().equals(current.provinceCode()))) continue;
                 Double observed = extractMetric(current, rule.getMetric());
-                if (observed != null && observed >= rule.getThreshold()) {
-                    OffsetDateTime cooldownCutoff = OffsetDateTime.now().minusHours(3);
-                    if (alertRepository.existsByLocationCodeAndMetricAndTriggeredAtAfter(
-                            rule.getLocationCode(), rule.getMetric(), cooldownCutoff)) {
-                        continue; // Cooldown active — prevent repeated alert spam
-                    }
-                    String msgEn = String.format("[%s] %s alert in %s: observed %.1f (threshold %.1f)",
-                            rule.getSeverity(), rule.getMetric(), current.locationNameEn(), observed, rule.getThreshold());
-                    String msgKh = String.format("[%s] ការព្រមាន %s នៅ %s៖ តម្លៃបច្ចុប្បន្ន %.1f (កម្រិត %.1f)",
-                            rule.getSeverity(), rule.getMetric(), current.locationNameKh(), observed, rule.getThreshold());
+                if (observed != null && Double.isFinite(observed) && observed >= rule.getThreshold()) {
+                    String msgEn = String.format("[%s] %s alert in %s: %s %.1f (threshold %.1f)",
+                            rule.getSeverity(), rule.getMetric(), current.locationNameEn(),
+                            "model_grid".equals(current.scope()) ? "estimated" : "observed", observed, rule.getThreshold());
+                    String msgKh = String.format("[%s] ការព្រមាន %s នៅ %s៖ %s %.1f (កម្រិត %.1f)",
+                            rule.getSeverity(), rule.getMetric(), current.locationNameKh(),
+                            "model_grid".equals(current.scope()) ? "ប៉ាន់ស្មាន" : "វាស់បាន", observed, rule.getThreshold());
 
-                    WeatherAlert alert = alertRepository.save(WeatherAlert.builder()
+                    WeatherAlert alert = WeatherAlert.builder()
+                            .ruleId(rule.getId())
                             .locationCode(rule.getLocationCode())
                             .metric(rule.getMetric())
                             .observedValue(observed)
@@ -113,9 +127,8 @@ public class AlertService {
                             .messageKh(msgKh)
                             .triggeredAt(OffsetDateTime.now())
                             .active(true)
-                            .build());
-                    triggered.add(alert);
-                    notificationService.notifyLocationSubscribers(rule.getLocationCode(), msgEn, msgKh);
+                            .build();
+                    if (dispatch.record(alert)) triggered.add(alert);
                 }
             } catch (Exception ex) {
                 log.warn("Failed evaluating alert rule {}: {}", rule.getId(), ex.getMessage());
@@ -126,44 +139,37 @@ public class AlertService {
 
     public FloodRiskDto getFloodRisk(String code) {
         LocationSearchResultDto loc = locationService.getByCode(code);
-        JsonNode flood = weatherService.getFloodForecast(loc.code());
-        ForecastDto forecast = weatherService.getForecast(loc.code());
-
-        Double currentDischarge = null;
-        Double peak7d = null;
-        JsonNode discharges = flood != null && flood.has("daily") ? flood.get("daily").get("river_discharge") : null;
-        if (discharges != null && discharges.isArray()) {
-            int limit = Math.min(7, discharges.size());
-            for (int i = 0; i < limit; i++) {
-                JsonNode n = discharges.get(i);
-                if (n != null && n.isNumber()) {
-                    double val = n.asDouble();
-                    if (currentDischarge == null) currentDischarge = val;
-                    if (peak7d == null || val > peak7d) peak7d = val;
-                }
-            }
+        JsonNode river;
+        ForecastDto forecast;
+        try {
+            river = weatherService.getFloodForecast(loc.code());
+            forecast = weatherService.getForecast(loc.code());
+        } catch (RuntimeException unavailable) {
+            log.warn("Flood forecast unavailable for {}", loc.code());
+            return unknown(loc);
         }
-
-        double total7dRain = 0.0;
-        JsonNode daily = forecast.forecast() != null ? forecast.forecast().get("daily") : null;
-        JsonNode rainSums = daily != null ? daily.get("precipitation_sum") : null;
-        if (rainSums != null && rainSums.isArray()) {
-            for (int i = 0; i < Math.min(7, rainSums.size()); i++) {
-                if (rainSums.get(i).isNumber()) {
-                    total7dRain += rainSums.get(i).asDouble();
-                }
-            }
+        if (river == null || !usable(forecast)) return unknown(loc);
+        JsonNode daily = forecast.forecast().path("daily");
+        JsonNode flow = river.path("daily");
+        if (!dated(daily, 7) || !dated(flow, 7)) return unknown(loc);
+        double peak7d = 0;
+        double total7dRain = 0;
+        for (int i = 0; i < 7; i++) {
+            Double discharge = value(flow.get("river_discharge"), i);
+            Double rain = value(daily.get("precipitation_sum"), i);
+            if (discharge == null || discharge < 0 || rain == null || rain < 0) return unknown(loc);
+            peak7d = Math.max(peak7d, discharge);
+            total7dRain += rain;
         }
-        total7dRain = Math.round(total7dRain * 10.0) / 10.0;
-
+        Double currentDischarge = value(flow.get("river_discharge"), 0);
         String riskLevel;
         String adviceEn;
         String adviceKh;
-        if ((peak7d != null && peak7d >= 2000.0) || total7dRain >= 120.0) {
+        if (peak7d >= 2000.0 || total7dRain >= 120.0) {
             riskLevel = "HIGH";
             adviceEn = "Elevated flood risk over the next 7 days. Monitor Mekong/Tonle Sap water levels and protect low-lying crops and livestock.";
             adviceKh = "ហានិភ័យទឹកជំនន់ខ្ពស់ក្នុងរយៈពេល ៧ ថ្ងៃខាងមុខ។ សូមតាមដានកម្រិតទឹកទន្លេមេគង្គ/ទន្លេសាប និងការពារដំណាំ និងសត្វពាហនៈ។";
-        } else if ((peak7d != null && peak7d >= 800.0) || total7dRain >= 60.0) {
+        } else if (peak7d >= 800.0 || total7dRain >= 60.0) {
             riskLevel = "MODERATE";
             adviceEn = "Moderate runoff expected. Keep field drainage channels clear.";
             adviceKh = "អាចមានទឹកហូរកើនឡើងមធ្យម។ សូមសម្អាតប្រឡាយបង្ហូរទឹកក្នុងស្រែចម្ការ។";
@@ -179,17 +185,24 @@ public class AlertService {
                 loc.nameKh(),
                 currentDischarge,
                 peak7d,
-                total7dRain,
+                Math.round(total7dRain * 10.0) / 10.0,
                 riskLevel,
-                adviceEn,
-                adviceKh
+                "Preliminary estimate. " + adviceEn,
+                "ការប៉ាន់ស្មានបឋម។ " + adviceKh
         );
+    }
+
+    private FloodRiskDto unknown(LocationSearchResultDto loc) {
+        return new FloodRiskDto(loc.code(), loc.nameEn(), loc.nameKh(), null, null, null, "UNKNOWN",
+                "Insufficient current data for a seven-day estimate. Check official warnings.",
+                "ទិន្នន័យមិនគ្រប់គ្រាន់។ សូមពិនិត្យការព្រមានផ្លូវការ។");
     }
 
     private Double extractMetric(CurrentWeatherDto current, String metric) {
         return switch (metric) {
             case "TEMP_C" -> current.tempC();
             case "PRECIP_MM" -> current.precipMm();
+            case "WIND_KPH" -> current.windKph();
             case "UV" -> current.uv();
             case "PM25" -> current.aqi() != null ? current.aqi().pm25() : null;
             default -> null;

@@ -15,7 +15,7 @@ import rupp.co.weather.features.weather.service.WeatherService;
 import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
+import static rupp.co.weather.features.weather.service.ForecastQuality.*;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
@@ -28,7 +28,6 @@ import java.util.List;
 @RequiredArgsConstructor
 public class AgricultureAdvisoryService {
 
-    private static final ZoneId CAMBODIA_ZONE = ZoneId.of("Asia/Phnom_Penh");
 
     private final CropProfileRepository cropRepository;
     private final WeatherService weatherService;
@@ -42,16 +41,17 @@ public class AgricultureAdvisoryService {
     public FarmingAdvisoryDto getAdvisory(String locationCode, String cropCode) {
         CropProfile crop = resolveCrop(cropCode);
         ForecastDto forecastDto = weatherService.getForecast(locationCode);
-        JsonNode root = forecastDto.forecast();
+        JsonNode root = checked(forecastDto);
         JsonNode hourly = root.get("hourly");
         JsonNode daily = root.get("daily");
+        if (!dated(daily, 1)) daily = null;
 
-        int currentHourIdx = findCurrentHourIndex(hourly);
+        int currentHourIdx = currentHour(hourly);
         IrrigationAdviceDto irrigation = computeIrrigation(crop, hourly, daily, currentHourIdx);
         List<SprayWindowDto> sprayWindows = computeSprayWindows(crop, hourly, currentHourIdx);
         List<DryingWindowDto> dryingWindows = computeDryingWindows(hourly, daily);
 
-        Double currentVpd = doubleAtNullable(hourly, "vapour_pressure_deficit", currentHourIdx);
+        Double currentVpd = hourly == null ? null : value(hourly.get("vapour_pressure_deficit"), currentHourIdx);
         String stressLevel = vpdStressLevel(currentVpd);
 
         List<String> risksEn = new ArrayList<>();
@@ -77,13 +77,13 @@ public class AgricultureAdvisoryService {
     public List<SprayWindowDto> getSprayWindows(String locationCode, String cropCode) {
         CropProfile crop = resolveCrop(cropCode);
         ForecastDto forecastDto = weatherService.getForecast(locationCode);
-        JsonNode hourly = forecastDto.forecast().get("hourly");
-        return computeSprayWindows(crop, hourly, findCurrentHourIndex(hourly));
+        JsonNode hourly = checked(forecastDto).get("hourly");
+        return computeSprayWindows(crop, hourly, currentHour(hourly));
     }
 
     public List<DryingWindowDto> getDryingWindows(String locationCode) {
         ForecastDto forecastDto = weatherService.getForecast(locationCode);
-        JsonNode root = forecastDto.forecast();
+        JsonNode root = checked(forecastDto);
         return computeDryingWindows(root.get("hourly"), root.get("daily"));
     }
 
@@ -94,16 +94,17 @@ public class AgricultureAdvisoryService {
     }
 
     private IrrigationAdviceDto computeIrrigation(CropProfile crop, JsonNode hourly, JsonNode daily, int currentHourIdx) {
-        Double todayEt0 = firstDouble(daily, "et0_fao_evapotranspiration");
-        Double todayRain = firstDouble(daily, "precipitation_sum");
-        Double rootMoisture = doubleAtNullable(hourly, "soil_moisture_3_to_9cm", currentHourIdx);
-        if (rootMoisture == null) {
-            rootMoisture = doubleAtNullable(hourly, "soil_moisture_0_to_1cm", currentHourIdx);
+        Double todayEt0 = daily == null ? null : value(daily.get("et0_fao_evapotranspiration"), 0);
+        Double todayRain = daily == null ? null : value(daily.get("precipitation_sum"), 0);
+        Double rootMoisture = hourly == null ? null : value(hourly.get("soil_moisture_3_to_9cm"), currentHourIdx);
+        if (todayRain == null || todayRain < 0 || todayEt0 == null || todayEt0 < 0
+                || !inRange(rootMoisture, 0, 1)) {
+            return new IrrigationAdviceDto("INSUFFICIENT_DATA", todayEt0, todayRain, rootMoisture,
+                    "Insufficient data for irrigation advice.", "ទិន្នន័យមិនគ្រប់គ្រាន់សម្រាប់ការណែនាំអំពីការស្រោចទឹក។");
         }
-
-        double rain = todayRain != null ? todayRain : 0.0;
-        double et0 = todayEt0 != null ? todayEt0 : crop.getDailyWaterNeedMm();
-        double moisture = rootMoisture != null ? rootMoisture : crop.getMinSoilMoisture();
+        double rain = todayRain;
+        double et0 = todayEt0;
+        double moisture = rootMoisture;
 
         if (rain >= 10.0) {
             return new IrrigationAdviceDto(
@@ -128,7 +129,7 @@ public class AgricultureAdvisoryService {
 
     private List<SprayWindowDto> computeSprayWindows(CropProfile crop, JsonNode hourly, int startIdx) {
         List<SprayWindowDto> windows = new ArrayList<>();
-        if (hourly == null || !hourly.has("time")) {
+        if (startIdx < 0 || hourly == null || !hourly.has("time")) {
             return windows;
         }
         JsonNode times = hourly.get("time");
@@ -137,14 +138,21 @@ public class AgricultureAdvisoryService {
         JsonNode temps = hourly.get("temperature_2m");
 
         int maxHours = Math.min(startIdx + 48, times.size() - 2);
-        for (int i = startIdx; i < maxHours; i += 3) {
+        LocalDateTime now = LocalDateTime.now(CAMBODIA).truncatedTo(ChronoUnit.HOURS);
+        window: for (int i = startIdx; i < maxHours; i += 3) {
             double windSum = 0;
             double maxRain = 0;
             double tempSum = 0;
             for (int j = i; j < i + 3; j++) {
-                windSum += doubleAt(winds, j, 0.0);
-                maxRain = Math.max(maxRain, doubleAt(rainProbs, j, 0.0));
-                tempSum += doubleAt(temps, j, 28.0);
+                Double wind = value(winds, j);
+                Double probability = value(rainProbs, j);
+                Double temp = value(temps, j);
+                if (!now.plusHours(j - startIdx).toString().equals(times.path(j).asString(""))
+                        || !inRange(wind, 0, crop.getMaxSprayWindKph()) || !inRange(probability, 0, 100)
+                        || temp == null || temp > crop.getMaxTempC()) continue window;
+                windSum += wind;
+                maxRain = Math.max(maxRain, probability);
+                tempSum += temp;
             }
             double avgWind = round1(windSum / 3.0);
             double avgTemp = round1(tempSum / 3.0);
@@ -178,22 +186,23 @@ public class AgricultureAdvisoryService {
         JsonNode humidities = hourly != null ? hourly.get("relative_humidity_2m") : null;
 
         int days = Math.min(5, dates.size());
-        for (int d = 0; d < days; d++) {
-            double rainProb = doubleAt(rainProbs, d, 0.0);
-            double rainMm = doubleAt(rainSums, d, 0.0);
-            double daylightHrs = round1(doubleAt(daylights, d, 43200.0) / 3600.0);
-
-            // Average daytime humidity (hours 09:00..16:00 for day d)
+        day: for (int d = 0; d < days; d++) {
+            if (!dated(daily, d + 1) || hourly == null) continue;
+            Double rainProb = value(rainProbs, d);
+            Double rainMm = value(rainSums, d);
+            Double duration = value(daylights, d);
+            if (!inRange(rainProb, 0, 100) || rainMm == null || rainMm < 0 || !inRange(duration, 1, 86400)) continue;
+            double daylightHrs = round1(duration / 3600.0);
             double humSum = 0;
-            int humCount = 0;
-            if (humidities != null && humidities.isArray()) {
-                for (int h = d * 24 + 9; h <= d * 24 + 16 && h < humidities.size(); h++) {
-                    humSum += doubleAt(humidities, h, 65.0);
-                    humCount++;
-                }
+            LocalDateTime midnight = java.time.LocalDate.now(CAMBODIA).plusDays(d).atStartOfDay();
+            for (int h = 9; h <= 16; h++) {
+                int idx = d * 24 + h;
+                Double humidity = value(humidities, idx);
+                if (!inRange(humidity, 0, 100)
+                        || !midnight.plusHours(h).toString().equals(hourly.path("time").path(idx).asString(""))) continue day;
+                humSum += humidity;
             }
-            double avgHum = humCount > 0 ? round1(humSum / humCount) : 65.0;
-
+            double avgHum = round1(humSum / 8);
             String rating;
             String adviceEn;
             String adviceKh;
@@ -239,24 +248,23 @@ public class AgricultureAdvisoryService {
         double maxDayRain = 0;
         double peakTemp = 0;
 
-        if (rainSums != null && rainSums.isArray()) {
-            for (int i = 0; i < rainSums.size(); i++) {
-                double r = doubleAt(rainSums, i, 0.0);
+        boolean complete = dated(daily, 7);
+        for (int i = 0; i < 7; i++) {
+            Double r = value(rainSums, i);
+            if (r == null || r < 0) complete = false;
+            else {
                 total7dRain += r;
                 maxDayRain = Math.max(maxDayRain, r);
             }
-        }
-        if (maxTemps != null && maxTemps.isArray()) {
-            for (int i = 0; i < maxTemps.size(); i++) {
-                peakTemp = Math.max(peakTemp, doubleAt(maxTemps, i, 0.0));
-            }
+            Double t = value(maxTemps, i);
+            if (t != null) peakTemp = Math.max(peakTemp, t);
         }
 
         if (maxDayRain >= 30.0) {
             risksEn.add(String.format("Heavy rain risk (up to %.1f mm/day): check field drainage to prevent waterlogging.", maxDayRain));
             risksKh.add(String.format("ហានិភ័យភ្លៀងធ្លាក់ខ្លាំង (រហូតដល់ %.1f ម.ម/ថ្ងៃ)៖ សូមពិនិត្យប្រព័ន្ធបង្ហូរទឹកក្នុងស្រែចម្ការ។", maxDayRain));
         }
-        if (total7dRain < 2.0) {
+        if (complete && total7dRain < 2.0) {
             risksEn.add("Dry 7-day stretch ahead (< 2 mm total rain): plan irrigation reserves.");
             risksKh.add("រយៈពេល ៧ ថ្ងៃខាងមុខមិនសូវមានភ្លៀង (< ២ ម.ម)៖ សូមរៀបចំទឹកស្រោចស្រពទុកជាមុន។");
         }
@@ -277,48 +285,9 @@ public class AgricultureAdvisoryService {
         return "LOW";
     }
 
-    private int findCurrentHourIndex(JsonNode hourly) {
-        if (hourly == null || !hourly.has("time") || !hourly.get("time").isArray()) {
-            return 0;
-        }
-        LocalDateTime nowCambodia = LocalDateTime.now(CAMBODIA_ZONE).truncatedTo(ChronoUnit.HOURS);
-        JsonNode times = hourly.get("time");
-        for (int i = 0; i < times.size(); i++) {
-            try {
-                LocalDateTime t = LocalDateTime.parse(times.get(i).asString());
-                if (!t.isBefore(nowCambodia)) {
-                    return i;
-                }
-            } catch (Exception ignored) {
-                // fallback to next index
-            }
-        }
-        return 0;
-    }
-
-    private Double doubleAtNullable(JsonNode parent, String field, int idx) {
-        if (parent == null || !parent.has(field)) return null;
-        JsonNode arr = parent.get(field);
-        if (arr != null && arr.isArray() && idx >= 0 && idx < arr.size() && arr.get(idx).isNumber()) {
-            return arr.get(idx).asDouble();
-        }
-        return null;
-    }
-
-    private Double firstDouble(JsonNode parent, String field) {
-        if (parent == null || !parent.has(field)) return null;
-        JsonNode arr = parent.get(field);
-        if (arr != null && arr.isArray() && !arr.isEmpty() && arr.get(0).isNumber()) {
-            return arr.get(0).asDouble();
-        }
-        return null;
-    }
-
-    private double doubleAt(JsonNode arr, int idx, double fallback) {
-        if (arr != null && arr.isArray() && idx < arr.size() && arr.get(idx).isNumber()) {
-            return arr.get(idx).asDouble();
-        }
-        return fallback;
+    private JsonNode checked(ForecastDto forecast) {
+        if (!usable(forecast)) throw ApiException.serviceUnavailable("A fresh forecast is required for farming advice");
+        return forecast.forecast();
     }
 
     private String stringAt(JsonNode arr, int idx) {

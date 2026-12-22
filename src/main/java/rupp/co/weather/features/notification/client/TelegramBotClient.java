@@ -26,13 +26,16 @@ public class TelegramBotClient {
             return false;
         }
         String url = properties.getBaseUrl() + "/bot" + properties.getBotToken() + "/sendMessage";
-        externalRestClient
+        var response = externalRestClient
                 .post()
                 .uri(url)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(Map.of("chat_id", chatId, "text", text))
                 .retrieve()
-                .toBodilessEntity();
+                .body(tools.jackson.databind.JsonNode.class);
+        if (response == null || !response.path("ok").isBoolean() || !response.path("ok").asBoolean()) {
+            throw new IllegalStateException("Telegram did not confirm delivery");
+        }
         return true;
     }
 }

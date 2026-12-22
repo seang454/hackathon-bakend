@@ -123,4 +123,36 @@ class WeatherServiceUnitTest {
         verify(weatherRepository, never()).save(any());
         verify(sseBroadcastService, never()).broadcast(anyString(), any());
     }
+
+    @Test
+    void localEstimateUsesCurrentCambodiaHourAndLocalAirQuality() {
+        var loc = new LocationSearchResultDto("commune", "120101", "12", "", "Local", 11.55, 104.93);
+        when(locationService.getByCode(loc.code())).thenReturn(loc);
+        var root = objectMapper.createObjectNode();
+        var hourly = root.putObject("hourly");
+        hourly.putArray("time").add(java.time.LocalDateTime.now(ForecastQuality.CAMBODIA)
+                .truncatedTo(java.time.temporal.ChronoUnit.HOURS).toString());
+        hourly.putArray("temperature_2m").add(32.5);
+        hourly.putArray("pm2_5").add(22);
+        when(openMeteoClient.getAirQuality(11.55, 104.93)).thenReturn(root);
+        when(forecastRepository.findById(loc.code())).thenReturn(Optional.of(ForecastSnapshot.builder()
+                .payloadJson(root.toString()).fetchedAt(OffsetDateTime.now()).build()));
+        var result = weatherService.getCurrentWeather(loc.code());
+        assertEquals("model_grid", result.scope());
+        assertEquals(32.5, result.tempC());
+        assertEquals(22., result.aqi().pm25());
+        verify(weatherRepository, never()).findTopByProvinceCodeOrderByFetchedAtDesc(anyString());
+    }
+
+    @Test
+    void localOutagePreservesProvinceScope() {
+        var loc = new LocationSearchResultDto("commune", "120101", "12", "", "Local", 11.55, 104.93);
+        when(locationService.getByCode(loc.code())).thenReturn(loc);
+        when(openMeteoClient.getForecastRawJson(11.55, 104.93)).thenThrow(new IllegalStateException());
+        when(weatherRepository.findTopByProvinceCodeOrderByFetchedAtDesc("12")).thenReturn(Optional.of(
+                WeatherSnapshot.builder().fetchedAt(OffsetDateTime.now().minusHours(3)).tempC(36.).build()));
+        var result = weatherService.getCurrentWeather(loc.code());
+        assertEquals("province", result.scope());
+        assertTrue(result.stale());
+    }
 }
