@@ -17,10 +17,10 @@ global:
 
 # ==========================================================
 # Automated HTTPS via cert-manager + Traefik Gateway API
-# Issues TLS secret `traefik/traefik-gateway-tls` even when backend.enabled=false
+# Keep false when cluster-wide `traefik/traefik-gateway-cert` already manages `traefik/traefik-gateway-tls`
 # ==========================================================
 tls:
-  enabled: true
+  enabled: false
   createClusterIssuer: true
   clusterIssuerName: letsencrypt-prod
   email: pengseangsim210@gmail.com
@@ -61,8 +61,8 @@ postgres:
 minio:
   enabled: true
   image:
-    repository: minio/minio
-    tag: latest
+    repository: bitnamilegacy/minio
+    tag: "2025.7.23-debian-12-r5"
     pullPolicy: IfNotPresent
   persistence:
     enabled: true

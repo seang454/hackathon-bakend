@@ -1,6 +1,6 @@
 image:
-  repository: minio/minio
-  tag: latest
+  repository: bitnamilegacy/minio
+  tag: "2025.7.23-debian-12-r5"
   pullPolicy: IfNotPresent
 
 service:

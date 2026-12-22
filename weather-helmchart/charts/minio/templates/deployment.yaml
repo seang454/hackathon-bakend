@@ -20,6 +20,8 @@ spec:
         - name: minio
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - minio
           args:
             - server
             - /data
