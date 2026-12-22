@@ -55,7 +55,16 @@ public class SecurityConfig {
                                 "/api/v1/notifications/subscriptions/**",
                                 "/api/v1/ai/history"
                         ).authenticated()
-                        .anyRequest().permitAll()
+                        .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC, jakarta.servlet.DispatcherType.ERROR).permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/error",
+                                "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET,
+                                "/api/v1/weather/**", "/api/v1/locations/**", "/api/v1/map/**",
+                                "/api/v1/agriculture/**", "/api/v1/analytics/**", "/api/v1/alerts",
+                                "/api/v1/alerts/flood-risk", "/api/v1/billing/plans").permitAll()
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/auth/register",
+                                "/api/v1/auth/login", "/api/v1/ai/ask", "/api/v1/ai/ask-stream").permitAll()
+                        .anyRequest().denyAll()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();

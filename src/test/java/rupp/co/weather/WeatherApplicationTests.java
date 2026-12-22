@@ -22,7 +22,8 @@ import org.testcontainers.utility.DockerImageName;
 
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {
-        "spring.config.import=",
+        "spring.profiles.active=test",
+        "spring.docker.compose.enabled=false",
         "app.billing.bakong.mock-mode=false",
         "app.billing.bakong.test-mode=false",
         "app.dataef.sync-on-startup=false",

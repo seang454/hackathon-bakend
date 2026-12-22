@@ -93,9 +93,20 @@ public class AgricultureAdvisoryService {
                 .orElseThrow(() -> ApiException.notFound("Unknown crop profile: " + key));
     }
 
+    static Double next24HoursRain(JsonNode hourly, int start) {
+        if (!continuous(hourly, start, 24)) return null;
+        double sum = 0;
+        for (int i = start; i < start + 24; i++) {
+            Double rain = value(hourly.get("precipitation"), i);
+            if (rain == null || rain < 0) return null;
+            sum += rain;
+        }
+        return sum;
+    }
+
     private IrrigationAdviceDto computeIrrigation(CropProfile crop, JsonNode hourly, JsonNode daily, int currentHourIdx) {
         Double todayEt0 = daily == null ? null : value(daily.get("et0_fao_evapotranspiration"), 0);
-        Double todayRain = daily == null ? null : value(daily.get("precipitation_sum"), 0);
+        Double todayRain = next24HoursRain(hourly, currentHourIdx);
         Double rootMoisture = hourly == null ? null : value(hourly.get("soil_moisture_3_to_9cm"), currentHourIdx);
         if (todayRain == null || todayRain < 0 || todayEt0 == null || todayEt0 < 0
                 || !inRange(rootMoisture, 0, 1)) {
@@ -161,7 +172,7 @@ public class AgricultureAdvisoryService {
                 String rating = (avgWind <= 8.0 && maxRain < 10.0) ? "OPTIMAL" : "GOOD";
                 windows.add(new SprayWindowDto(
                         times.get(i).asString(),
-                        times.get(i + 2).asString(),
+                        now.plusHours(i - startIdx + 3).toString(),
                         avgWind,
                         maxRain,
                         avgTemp,

@@ -1,0 +1,44 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "weather.fullname" . }}-config
+  labels:
+    {{- include "weather.labels" . | nindent 4 }}
+data:
+  SPRING_DATASOURCE_URL: {{ printf "jdbc:postgresql://%s:%v/%s" (include "weather.postgresHost" .) .Values.global.postgres.port .Values.global.postgres.database | quote }}
+  SPRING_DATASOURCE_USERNAME: {{ .Values.global.postgres.username | quote }}
+  CORS_ALLOWED_ORIGINS: {{ .Values.config.corsAllowedOrigins | quote }}
+  SERVER_FORWARD_HEADERS_STRATEGY: {{ .Values.config.serverForwardHeadersStrategy | quote }}
+  TRUST_PROXY_HEADERS: {{ .Values.config.trustProxyHeaders | quote }}
+  SPRINGDOC_API_DOCS_ENABLED: {{ .Values.config.springdocEnabled | quote }}
+  SPRINGDOC_SWAGGER_UI_ENABLED: {{ .Values.config.springdocEnabled | quote }}
+
+  AI_ENABLED: {{ .Values.config.aiEnabled | quote }}
+  AI_PROVIDER: {{ .Values.config.aiProvider | quote }}
+  AI_BASE_URL: {{ .Values.config.aiBaseUrl | quote }}
+  AI_MODEL: {{ .Values.config.aiModel | quote }}
+  OLLAMA_BASE_URL: {{ .Values.config.ollamaBaseUrl | quote }}
+  AI_EMBEDDING_MODEL: {{ .Values.config.aiEmbeddingModel | quote }}
+
+  MINIO_ENABLED: {{ .Values.config.minioEnabled | quote }}
+  MINIO_ENDPOINT: {{ printf "http://%s:%v" (include "weather.minioHost" .) .Values.global.minio.apiPort | quote }}
+  MINIO_BUCKET: {{ .Values.global.minio.bucket | quote }}
+  MINIO_SYNC_CRON: {{ .Values.config.minioSyncCron | quote }}
+
+  TELEGRAM_ENABLED: {{ .Values.config.telegramEnabled | quote }}
+  MAIL_ENABLED: {{ .Values.config.mailEnabled | quote }}
+  MAIL_HOST: {{ .Values.config.mailHost | quote }}
+  MAIL_PORT: {{ .Values.config.mailPort | quote }}
+  MAIL_USERNAME: {{ .Values.config.mailUsername | quote }}
+  MAIL_FROM: {{ .Values.config.mailFrom | quote }}
+
+  BAKONG_ENABLED: {{ .Values.config.bakongEnabled | quote }}
+  BAKONG_MODE: {{ .Values.config.bakongMode | quote }}
+  BAKONG_DIRECT_URL: {{ .Values.config.bakongDirectUrl | quote }}
+  BAKONG_GATEWAY_URL: {{ .Values.config.bakongGatewayUrl | quote }}
+  BAKONG_ACCOUNT_ID: {{ .Values.config.bakongAccountId | quote }}
+  BAKONG_MERCHANT_NAME: {{ .Values.config.bakongMerchantName | quote }}
+  BAKONG_MERCHANT_CITY: {{ .Values.config.bakongMerchantCity | quote }}
+  BAKONG_CURRENCY: {{ .Values.config.bakongCurrency | quote }}
+  BAKONG_TEST_MODE: {{ .Values.config.bakongTestMode | quote }}
+  BAKONG_MOCK_MODE: {{ .Values.config.bakongMockMode | quote }}

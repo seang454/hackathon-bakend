@@ -1,0 +1,6 @@
+apiVersion: v2
+name: minio
+description: MinIO S3-compatible object storage subchart for Cambodia Weather PDF Knowledge Base
+type: application
+version: 1.0.0
+appVersion: "latest"

@@ -1,0 +1,29 @@
+Cambodia Weather & Agriculture Platform deployed!
+
+1. Gateway API HTTPRoute (Traefik -> traefik/traefik-gateway):
+{{- if .Values.httpRoute.enabled }}
+   {{- $scheme := ternary "https" "http" .Values.httpRoute.redirectToHttps }}
+   {{- range .Values.httpRoute.hostnames }}
+   URL:    {{ $scheme }}://{{ . }}
+   Health: {{ $scheme }}://{{ . }}/actuator/health
+   {{- end }}
+   Check route status:
+   kubectl -n {{ .Release.Namespace }} get httproute {{ include "weather.fullname" . }}
+{{- else }}
+   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "weather.fullname" . }} 8080:{{ .Values.service.port }}
+{{- end }}
+
+{{- if .Values.postgres.enabled }}
+2. PostgreSQL (pgvector:pg17 on Longhorn PVC — internal only, do NOT open port 5432 publicly):
+   Host:   {{ include "weather.postgresHost" . }}:{{ .Values.global.postgres.port }}
+   DB:     {{ .Values.global.postgres.database }}
+   Tunnel: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "weather.postgresHost" . }} 5432:{{ .Values.global.postgres.port }}
+{{- end }}
+
+{{- if .Values.minio.enabled }}
+3. MinIO Subchart (on Longhorn PVC — internal only, do NOT open ports 9000/9001 publicly):
+   API:     http://{{ include "weather.minioHost" . }}:{{ .Values.global.minio.apiPort }}
+   Console: kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "weather.minioHost" . }} 9001:{{ .Values.global.minio.consolePort }}
+{{- end }}
+
+Security Note: Only open TCP 80 & 443 publicly for Traefik Gateway; keep 5432, 9000, 9001, 6443, and Longhorn UI private.

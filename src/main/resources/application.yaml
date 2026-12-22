@@ -4,8 +4,10 @@ server:
 spring:
   application:
     name: weather
-  config:
-    import: optional:file:.env[.properties]
+  profiles:
+    default: dev
+    group:
+      production: prod
   lifecycle:
     timeout-per-shutdown-phase: 20s
   threads:
@@ -35,7 +37,7 @@ spring:
   servlet:
     multipart:
       max-file-size: 25MB
-      max-request-size: 25MB
+      max-request-size: 27MB
   ai:
     model:
       chat: google-genai
@@ -62,7 +64,7 @@ spring:
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
     port: ${MAIL_PORT:587}
-    username: ${MAIL_USERNAME:pengseangsim210@gmail.com}
+    username: ${MAIL_USERNAME:}
     password: ${MAIL_PASSWORD:}
     properties:
       mail.smtp.connectiontimeout: 5000
@@ -191,6 +193,7 @@ app:
       sync-cron: ${MINIO_SYNC_CRON:0 */15 * * * *}
 
   security:
+    auto-promote-first-admin: false
     jwt:
       secret: ${JWT_SECRET:change-this-secret-key-in-production-min-32-chars}
       expiration-ms: 86400000
@@ -200,4 +203,3 @@ app:
       enabled: ${RATE_LIMIT_ENABLED:true}
       requests-per-minute: ${RATE_LIMIT_PER_MINUTE:120}
       strict-requests-per-minute: ${RATE_LIMIT_STRICT_PER_MINUTE:20}
-      trust-proxy-headers: ${TRUST_PROXY_HEADERS:false}

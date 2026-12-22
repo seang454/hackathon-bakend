@@ -13,6 +13,11 @@ public class AlertDispatch {
     private final JdbcTemplate jdbc;
     private final WeatherAlertRepository alerts;
 
+    @Transactional
+    public void resolve(long ruleId) {
+        jdbc.update("UPDATE weather_alerts SET active=false WHERE rule_id=? AND active", ruleId);
+    }
+
     // The conditional update serializes competing schedulers for this rule.
     @Transactional
     public boolean record(WeatherAlert alert) {
@@ -22,6 +27,7 @@ public class AlertDispatch {
                   AND (last_triggered_at IS NULL OR last_triggered_at <= now() - interval '3 hours')
                 """, alert.getRuleId());
         if (claimed == 0) return false;
+        resolve(alert.getRuleId());
         alerts.saveAndFlush(alert);
         jdbc.update("""
                 INSERT INTO alert_deliveries(alert_id, subscription_id)

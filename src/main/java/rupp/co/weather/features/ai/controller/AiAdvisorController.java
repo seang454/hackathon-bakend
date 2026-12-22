@@ -32,9 +32,6 @@ public class AiAdvisorController {
 
     private final AiAdvisorService aiAdvisorService;
 
-    @Value("${app.security.rate-limit.trust-proxy-headers:false}")
-    private boolean trustProxyHeaders;
-
     @PostMapping(value = "/ask", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Ask the AI Advisor (just type a question and/or upload a photo; location code & crop are optional and auto-detected) — returns full JSON")
     public AiAskResponseDto ask(
@@ -46,7 +43,7 @@ public class AiAdvisorController {
             HttpServletRequest httpRequest
     ) {
         Long userId = principal != null ? principal.userId() : null;
-        return aiAdvisorService.ask(code, crop, question, image, userId, resolveClientIp(httpRequest));
+        return aiAdvisorService.ask(code, crop, question, image, userId, httpRequest.getRemoteAddr());
     }
 
     @PostMapping(
@@ -64,7 +61,7 @@ public class AiAdvisorController {
             HttpServletRequest httpRequest
     ) {
         Long userId = principal != null ? principal.userId() : null;
-        SseEmitter emitter = aiAdvisorService.streamAsk(code, crop, question, image, userId, resolveClientIp(httpRequest));
+        SseEmitter emitter = aiAdvisorService.streamAsk(code, crop, question, image, userId, httpRequest.getRemoteAddr());
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "event-stream", StandardCharsets.UTF_8))
                 .header("X-Accel-Buffering", "no")
@@ -76,16 +73,5 @@ public class AiAdvisorController {
     @Operation(summary = "View the authenticated user's recent AI Advisor conversations")
     public List<AiConversation> history(@AuthenticationPrincipal JwtService.JwtPrincipal principal) {
         return aiAdvisorService.getRecentHistory(principal.userId());
-    }
-
-    private String resolveClientIp(HttpServletRequest httpRequest) {
-        String ip = httpRequest.getRemoteAddr();
-        if (trustProxyHeaders) {
-            String forwarded = httpRequest.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                ip = forwarded.split(",")[0].trim();
-            }
-        }
-        return ip;
     }
 }

@@ -48,6 +48,38 @@ public final class ForecastQuality {
         return n.isNumber() && Double.isFinite(n.asDouble()) ? n.asDouble() : null;
     }
 
+    public static boolean continuous(JsonNode hourly, int start, int length) {
+        if (start < 0) return false;
+        LocalDateTime now = LocalDateTime.now(CAMBODIA).truncatedTo(ChronoUnit.HOURS);
+        for (int i = 0; i < length; i++) {
+            if (!now.plusHours(i).toString().equals(hourly.path("time").path(start + i).asString(""))) return false;
+        }
+        return true;
+    }
+
+    public static void requireForecast(JsonNode root) {
+        JsonNode hourly = root.path("hourly");
+        JsonNode daily = root.path("daily");
+        int start = currentHour(hourly);
+        if (!dated(daily, 7) || !continuous(hourly, start, 48)
+                || !"°C".equals(root.path("hourly_units").path("temperature_2m").asString(""))
+                || !"mm".equals(root.path("daily_units").path("precipitation_sum").asString(""))
+                || !"km/h".equals(root.path("hourly_units").path("wind_speed_10m").asString(""))) {
+            throw new IllegalArgumentException("Unexpected forecast dates or units");
+        }
+        for (int i = 0; i < 7; i++) {
+            Double rain = value(daily.get("precipitation_sum"), i);
+            if (rain == null || rain < 0) throw new IllegalArgumentException("Incomplete daily precipitation");
+        }
+        for (int i = start; i < start + 48; i++) {
+            if (value(hourly.get("temperature_2m"), i) == null
+                    || !inRange(value(hourly.get("precipitation_probability"), i), 0, 100)
+                    || !inRange(value(hourly.get("wind_speed_10m"), i), 0, Double.MAX_VALUE)) {
+                throw new IllegalArgumentException("Incomplete hourly forecast");
+            }
+        }
+    }
+
     public static boolean inRange(Double n, double min, double max) {
         return n != null && n >= min && n <= max;
     }

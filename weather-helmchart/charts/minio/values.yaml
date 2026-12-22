@@ -1,0 +1,25 @@
+image:
+  repository: minio/minio
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  apiPort: 9000
+  consolePort: 9001
+
+accessKey: minioadmin
+secretKey: change-me-minio-secret
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: "longhorn"
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi

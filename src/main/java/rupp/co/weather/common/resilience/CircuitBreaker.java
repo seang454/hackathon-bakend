@@ -4,8 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 
 /**
@@ -21,9 +19,11 @@ public class CircuitBreaker {
     private final int failureThreshold;
     private final Duration openDuration;
 
-    private final AtomicReference<State> state = new AtomicReference<>(State.CLOSED);
-    private final AtomicInteger consecutiveFailures = new AtomicInteger(0);
-    private volatile Instant openedAt = Instant.EPOCH;
+    private State state = State.CLOSED;
+    private int failures;
+    private long generation;
+    private boolean probing;
+    private Instant retryAt = Instant.EPOCH;
 
     public CircuitBreaker(String name, int failureThreshold, Duration openDuration) {
         this.name = name;
@@ -32,54 +32,50 @@ public class CircuitBreaker {
     }
 
     public <T> T execute(Supplier<T> supplier) {
-        State current = evaluateState();
-        if (current == State.OPEN) {
-            throw new CircuitBreakerOpenException("Circuit breaker '" + name + "' is OPEN — fast-failing to fallback");
+        long ticket;
+        synchronized (this) {
+            if (getState() == State.OPEN || probing) {
+                throw new CircuitBreakerOpenException("Circuit unavailable: " + name);
+            }
+            probing = state == State.HALF_OPEN;
+            ticket = generation;
         }
+        // Never hold the state lock across network I/O.
+        boolean succeeded = false;
+        boolean cancelled = false;
         try {
             T result = supplier.get();
-            onSuccess();
+            succeeded = true;
             return result;
-        } catch (RuntimeException ex) {
-            onFailure();
+        } catch (java.util.concurrent.CancellationException ex) {
+            cancelled = true;
             throw ex;
+        } finally {
+            finish(ticket, succeeded, cancelled);
         }
     }
 
-    public State getState() {
-        return evaluateState();
+    public synchronized State getState() {
+        if (state == State.OPEN && !Instant.now().isBefore(retryAt)) state = State.HALF_OPEN;
+        return state;
     }
 
-    public int getConsecutiveFailures() {
-        return consecutiveFailures.get();
+    public synchronized int getConsecutiveFailures() {
+        return failures;
     }
 
-    private State evaluateState() {
-        State s = state.get();
-        if (s == State.OPEN && Instant.now().isAfter(openedAt.plus(openDuration))) {
-            if (state.compareAndSet(State.OPEN, State.HALF_OPEN)) {
-                log.info("Circuit breaker '{}' transitioned OPEN -> HALF_OPEN", name);
-            }
-            return state.get();
-        }
-        return s;
-    }
-
-    private void onSuccess() {
-        consecutiveFailures.set(0);
-        if (state.getAndSet(State.CLOSED) != State.CLOSED) {
-            log.info("Circuit breaker '{}' recovered -> CLOSED", name);
-        }
-    }
-
-    private void onFailure() {
-        int failures = consecutiveFailures.incrementAndGet();
-        if (state.get() == State.HALF_OPEN || failures >= failureThreshold) {
-            openedAt = Instant.now();
-            if (state.getAndSet(State.OPEN) != State.OPEN) {
-                log.warn("Circuit breaker '{}' tripped -> OPEN for {}s after {} failure(s)",
-                        name, openDuration.toSeconds(), failures);
-            }
+    private synchronized void finish(long ticket, boolean succeeded, boolean cancelled) {
+        if (ticket != generation) return;
+        probing = false;
+        if (cancelled) return;
+        if (succeeded) {
+            state = State.CLOSED;
+            failures = 0;
+        } else if (++failures >= failureThreshold || state == State.HALF_OPEN) {
+            generation++;
+            state = State.OPEN;
+            retryAt = Instant.now().plus(openDuration);
+            log.warn("Circuit {} open for {}s", name, openDuration.toSeconds());
         }
     }
 

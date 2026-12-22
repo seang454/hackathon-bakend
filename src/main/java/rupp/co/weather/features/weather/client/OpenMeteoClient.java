@@ -61,7 +61,7 @@ public class OpenMeteoClient {
                 .build()
                 .encode()
                 .toUri();
-        return circuitBreakerRegistry.getOrCreate("open-meteo")
+        return circuitBreakerRegistry.getOrCreate("open-meteo-forecast")
                 .execute(() -> openMeteoRestClient.get().uri(uri).retrieve().body(String.class));
     }
 
@@ -76,7 +76,7 @@ public class OpenMeteoClient {
                 .build()
                 .encode()
                 .toUri();
-        return circuitBreakerRegistry.getOrCreate("open-meteo")
+        return circuitBreakerRegistry.getOrCreate("open-meteo-air")
                 .execute(() -> openMeteoRestClient.get().uri(uri).retrieve().body(JsonNode.class));
     }
 
@@ -90,7 +90,7 @@ public class OpenMeteoClient {
                 .build()
                 .encode()
                 .toUri();
-        return circuitBreakerRegistry.getOrCreate("open-meteo")
+        return circuitBreakerRegistry.getOrCreate("open-meteo-flood")
                 .execute(() -> openMeteoRestClient.get().uri(uri).retrieve().body(JsonNode.class));
     }
 
@@ -100,10 +100,12 @@ public class OpenMeteoClient {
                 .queryParam("latitude", lat)
                 .queryParam("longitude", lng)
                 .queryParam("hourly", "wave_height")
+                .queryParam("timezone", properties.getTimezone())
+                .queryParam("forecast_days", 2)
                 .build()
                 .encode()
                 .toUri();
-        return circuitBreakerRegistry.getOrCreate("open-meteo")
+        return circuitBreakerRegistry.getOrCreate("open-meteo-marine")
                 .execute(() -> openMeteoRestClient.get().uri(uri).retrieve().body(JsonNode.class));
     }
 
@@ -119,7 +121,7 @@ public class OpenMeteoClient {
                 .build()
                 .encode()
                 .toUri();
-        return circuitBreakerRegistry.getOrCreate("open-meteo")
+        return circuitBreakerRegistry.getOrCreate("open-meteo-archive")
                 .execute(() -> openMeteoRestClient.get().uri(uri).retrieve().body(JsonNode.class));
     }
 }

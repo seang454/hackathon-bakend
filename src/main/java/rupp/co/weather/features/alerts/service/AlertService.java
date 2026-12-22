@@ -89,7 +89,7 @@ public class AlertService {
             code = DataCleaner.normalizeAdminCode(locationCode);
             if (code == null) throw ApiException.badRequest("Invalid location code");
         }
-        return alertRepository.visibleAlerts(userId, code, PageRequest.of(0, code == null ? 50 : 20));
+        return alertRepository.visibleAlerts(userId, code, OffsetDateTime.now().minusHours(3), PageRequest.of(0, code == null ? 50 : 20));
     }
 
     public List<WeatherAlert> evaluateAllRules() {
@@ -101,10 +101,11 @@ public class AlertService {
         List<AlertRule> rules = ruleRepository.findByActiveTrueOrderByIdAsc();
         List<WeatherAlert> triggered = new ArrayList<>();
 
+        var snapshots = new java.util.HashMap<String, CurrentWeatherDto>();
         for (AlertRule rule : rules) {
             if (!selected.contains(rule.getMetric())) continue;
             try {
-                CurrentWeatherDto current = weatherService.getCurrentWeather(rule.getLocationCode());
+                CurrentWeatherDto current = snapshots.computeIfAbsent(rule.getLocationCode(), weatherService::getCurrentWeather);
                 if (current.stale() || ("province".equals(current.scope())
                         && !current.locationCode().equals(current.provinceCode()))) continue;
                 Double observed = extractMetric(current, rule.getMetric());
@@ -129,6 +130,8 @@ public class AlertService {
                             .active(true)
                             .build();
                     if (dispatch.record(alert)) triggered.add(alert);
+                } else if (observed != null && Double.isFinite(observed)) {
+                    dispatch.resolve(rule.getId());
                 }
             } catch (Exception ex) {
                 log.warn("Failed evaluating alert rule {}: {}", rule.getId(), ex.getMessage());

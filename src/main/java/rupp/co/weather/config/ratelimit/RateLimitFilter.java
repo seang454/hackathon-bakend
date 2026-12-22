@@ -31,9 +31,6 @@ public class RateLimitFilter extends OncePerRequestFilter {
     @Value("${app.security.rate-limit.strict-requests-per-minute:20}")
     private int strictLimitPerMinute;
 
-    @Value("${app.security.rate-limit.trust-proxy-headers:false}")
-    private boolean trustProxyHeaders;
-
     private final Cache<String, AtomicInteger> counters = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1))
             .maximumSize(50_000)
@@ -60,7 +57,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/v1/ai/ask");
 
         int limit = strict ? strictLimitPerMinute : defaultLimitPerMinute;
-        String bucketKey = resolveClientIp(request) + (strict ? ":strict" : ":api");
+        String bucketKey = request.getRemoteAddr() + (strict ? ":strict" : ":api");
 
         AtomicInteger count = counters.get(bucketKey, k -> new AtomicInteger(0));
         int current = count.incrementAndGet();
@@ -77,15 +74,5 @@ public class RateLimitFilter extends OncePerRequestFilter {
             return;
         }
         filterChain.doFilter(request, response);
-    }
-
-    private String resolveClientIp(HttpServletRequest request) {
-        if (trustProxyHeaders) {
-            String forwarded = request.getHeader("X-Forwarded-For");
-            if (forwarded != null && !forwarded.isBlank()) {
-                return forwarded.split(",")[0].trim();
-            }
-        }
-        return request.getRemoteAddr();
     }
 }

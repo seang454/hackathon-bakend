@@ -1,0 +1,25 @@
+image:
+  repository: pgvector/pgvector
+  tag: pg17
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 5432
+
+database: weather_db
+username: weather
+password: change-me-postgres-password
+
+persistence:
+  enabled: true
+  size: 10Gi
+  storageClass: "longhorn"
+
+resources:
+  requests:
+    cpu: 200m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 2Gi

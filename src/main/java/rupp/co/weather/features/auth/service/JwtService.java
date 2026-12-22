@@ -36,13 +36,22 @@ public class JwtService {
     @Value("${app.security.jwt.expiration-ms:86400000}")
     private long expirationMs;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.core.env.Environment environment;
+
     @PostConstruct
     void validateSecret() {
-        if (secret == null || secret.length() < 32) {
-            throw new IllegalStateException("app.security.jwt.secret must be at least 32 characters");
+        if (secret == null || secret.isBlank() || DEFAULT_DEV_SECRET.equals(secret.trim())) {
+            if (!environment.matchesProfiles("dev", "test", "local") || environment.matchesProfiles("prod", "production")) {
+                throw new IllegalStateException("A deployment-specific JWT_SECRET is required");
+            }
+            byte[] random = new byte[48];
+            new java.security.SecureRandom().nextBytes(random);
+            secret = Base64.getEncoder().encodeToString(random);
+            log.warn("Using ephemeral development signing key. Sessions expire on restart.");
         }
-        if (DEFAULT_DEV_SECRET.equals(secret)) {
-            log.warn("SECURITY WARNING: Using default development JWT_SECRET — override JWT_SECRET env var in production!");
+        if (secret.trim().length() < 32 || expirationMs < 1000) {
+            throw new IllegalStateException("Invalid JWT secret length or lifetime");
         }
     }
 
@@ -67,8 +76,8 @@ public class JwtService {
 
     public JwtPrincipal verifyAndParse(String token) {
         try {
-            String[] parts = token.split("\\.");
-            if (parts.length != 3) return null;
+            String[] parts = token.split("\\.", -1);
+            if (parts.length != 3 || !HEADER_B64.equals(parts[0])) return null;
             String expectedSig = sign(parts[0] + "." + parts[1]);
             if (!MessageDigest.isEqual(
                     expectedSig.getBytes(StandardCharsets.UTF_8),
@@ -78,7 +87,9 @@ public class JwtService {
             byte[] payloadBytes = Base64.getUrlDecoder().decode(parts[1]);
             JsonNode node = objectMapper.readTree(payloadBytes);
             long exp = node.path("exp").asLong(0);
-            if (exp < Instant.now().getEpochSecond()) {
+            if (exp <= Instant.now().getEpochSecond() || !node.path("uid").isIntegralNumber()
+                    || node.path("uid").asLong() <= 0 || node.path("sub").asString("").isBlank()
+                    || !java.util.Set.of("ROLE_ADMIN", "ROLE_USER").contains(node.path("role").asString(""))) {
                 return null;
             }
             return new JwtPrincipal(

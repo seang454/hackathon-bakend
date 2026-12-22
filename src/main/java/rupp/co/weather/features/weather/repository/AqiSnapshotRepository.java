@@ -10,5 +10,11 @@ public interface AqiSnapshotRepository extends JpaRepository<AqiSnapshot, Long> 
 
     Optional<AqiSnapshot> findTopByProvinceCodeOrderByFetchedAtDesc(String provinceCode);
 
-    void deleteByFetchedAtBefore(OffsetDateTime cutoff);
+    @org.springframework.transaction.annotation.Transactional
+    @org.springframework.data.jpa.repository.Modifying
+    @org.springframework.data.jpa.repository.Query(value = """
+            DELETE FROM aqi_snapshots WHERE id IN
+            (SELECT id FROM aqi_snapshots WHERE fetched_at < :cutoff ORDER BY fetched_at LIMIT 1000)
+            """, nativeQuery = true)
+    int deleteExpiredBatch(OffsetDateTime cutoff);
 }

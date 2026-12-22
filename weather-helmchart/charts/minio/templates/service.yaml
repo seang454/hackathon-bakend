@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "minio.fullname" . }}
+  labels:
+    {{- include "minio.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ include "minio.apiPort" . }}
+      targetPort: api
+      protocol: TCP
+      name: api
+    - port: {{ include "minio.consolePort" . }}
+      targetPort: console
+      protocol: TCP
+      name: console
+  selector:
+    {{- include "minio.selectorLabels" . | nindent 4 }}

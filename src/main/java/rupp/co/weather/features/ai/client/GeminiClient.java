@@ -79,6 +79,7 @@ public class GeminiClient {
             String userPrompt,
             byte[] imageBytes,
             String mimeType,
+            StreamControl control,
             Consumer<String> onChunk
     ) {
         if (properties.isOpenAiCompatible()) {
@@ -90,11 +91,13 @@ public class GeminiClient {
         }
         return circuitBreakerRegistry.getOrCreate("gemini").execute(() -> {
             try {
-                return streamGeminiSse(systemPrompt, userPrompt, imageBytes, mimeType, onChunk);
+                return streamGeminiSse(systemPrompt, userPrompt, imageBytes, mimeType, control, onChunk);
             } catch (RuntimeException ex) {
+                control.check();
                 throw ex;
             } catch (Exception ex) {
-                throw new IllegalStateException("Gemini SSE stream failed: " + ex.getMessage(), ex);
+                control.check();
+                throw new IllegalStateException("Gemini SSE stream failed", ex);
             }
         });
     }
@@ -109,6 +112,7 @@ public class GeminiClient {
             String userPrompt,
             byte[] imageBytes,
             String mimeType,
+            StreamControl control,
             Consumer<String> onChunk
     ) throws Exception {
         String base = (properties.getBaseUrl() == null || properties.getBaseUrl().isBlank())
@@ -130,7 +134,7 @@ public class GeminiClient {
         );
 
         HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                .timeout(Duration.ofSeconds(120))
+                .timeout(Duration.ofSeconds(85))
                 .header("Content-Type", "application/json")
                 .header("Accept", "text/event-stream")
                 .header("x-goog-api-key", properties.getApiKey().trim())
@@ -139,18 +143,14 @@ public class GeminiClient {
 
         HttpResponse<Stream<String>> response = streamingHttpClient.send(
                 request, HttpResponse.BodyHandlers.ofLines());
-        if (response.statusCode() != 200) {
-            String error;
-            try (Stream<String> lines = response.body()) {
-                error = lines.limit(20).reduce("", (a, b) -> a + b);
-            }
-            throw new IllegalStateException("Gemini stream HTTP " + response.statusCode() + ": " + error);
-        }
-
         StringBuilder full = new StringBuilder();
+        boolean complete = false;
         try (Stream<String> lines = response.body()) {
+            control.attach(lines);
+            if (response.statusCode() != 200) throw new IllegalStateException("Gemini HTTP " + response.statusCode());
             Iterator<String> it = lines.iterator();
             while (it.hasNext()) {
+                control.check();
                 String line = it.next();
                 if (!line.startsWith("data:")) {
                     continue;
@@ -160,6 +160,12 @@ public class GeminiClient {
                     continue;
                 }
                 JsonNode node = objectMapper.readTree(json);
+                if (node.has("error")) throw new IllegalStateException("Gemini stream error");
+                String reason = node.path("candidates").path(0).path("finishReason").asString("");
+                if (!reason.isEmpty()) {
+                    if (!"STOP".equals(reason)) throw new IllegalStateException("Incomplete Gemini answer");
+                    complete = true;
+                }
                 JsonNode candidateParts = node.path("candidates").path(0).path("content").path("parts");
                 if (!candidateParts.isArray()) {
                     continue;
@@ -176,6 +182,8 @@ public class GeminiClient {
                 }
             }
         }
+        control.check();
+        if (!complete) throw new IllegalStateException("Gemini ended without a completion event");
         String result = full.toString().trim();
         return result.isEmpty() ? null : result;
     }

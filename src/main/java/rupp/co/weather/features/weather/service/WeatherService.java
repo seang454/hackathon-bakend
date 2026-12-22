@@ -205,6 +205,7 @@ public class WeatherService {
                 if (rawJson == null || rawJson.isBlank()) {
                     throw new IllegalStateException("Empty forecast payload from Open-Meteo");
                 }
+                ForecastQuality.requireForecast(objectMapper.readTree(rawJson));
                 active = forecastRepository.save(ForecastSnapshot.builder()
                         .locationCode(loc.code())
                         .lat(loc.lat())
@@ -321,42 +322,27 @@ public class WeatherService {
         LocationSearchResultDto loc = locationService.getByCode(code);
         requireCoordinates(loc);
         JsonNode marine = openMeteoClient.getMarine(loc.lat(), loc.lng());
-        JsonNode waves = marine != null && marine.has("hourly") ? marine.get("hourly").get("wave_height") : null;
-
+        JsonNode hourly = marine == null ? null : marine.path("hourly");
+        int start = ForecastQuality.currentHour(hourly);
         Double currentWave = null;
         Double max24h = null;
-        if (waves != null && waves.isArray() && !waves.isEmpty()) {
-            int limit = Math.min(24, waves.size());
-            for (int i = 0; i < limit; i++) {
-                JsonNode n = waves.get(i);
-                if (n != null && n.isNumber()) {
-                    double val = n.asDouble();
-                    if (currentWave == null) currentWave = val;
-                    if (max24h == null || val > max24h) max24h = val;
+        if (ForecastQuality.continuous(hourly, start, 24)
+                && "m".equals(marine.path("hourly_units").path("wave_height").asString(""))) {
+            for (int i = start; i < start + 24; i++) {
+                Double wave = ForecastQuality.value(hourly.get("wave_height"), i);
+                if (wave == null || wave < 0) {
+                    max24h = null;
+                    break;
                 }
+                if (i == start) currentWave = wave;
+                max24h = max24h == null ? wave : Math.max(max24h, wave);
             }
         }
-
-        String status;
-        String adviceEn;
-        String adviceKh;
-        if (max24h == null) {
-            status = "INLAND_OR_UNAVAILABLE";
-            adviceEn = "Marine wave data is only available for coastal areas (Sihanoukville, Kampot, Kep, Koh Kong).";
-            adviceKh = "ទិន្នន័យរលកសមុទ្រមានសម្រាប់តែតំបន់ឆ្នេរប៉ុណ្ណោះ (ព្រះសីហនុ កំពត កែប កោះកុង)។";
-        } else if (max24h >= 2.0) {
-            status = "DANGEROUS";
-            adviceEn = "High waves up to " + max24h + " m: small fishing boats should stay ashore.";
-            adviceKh = "រលកសមុទ្រខ្ពស់រហូតដល់ " + max24h + " ម៉ែត្រ៖ ទូកនេសាទតូចៗមិនគួរចេញទៅសមុទ្រឡើយ។";
-        } else if (max24h >= 1.0) {
-            status = "CAUTION";
-            adviceEn = "Moderate waves up to " + max24h + " m: exercise caution when boating or fishing.";
-            adviceKh = "រលកសមុទ្រមធ្យមរហូតដល់ " + max24h + " ម៉ែត្រ៖ សូមប្រុងប្រយ័ត្នពេលនេសាទ ឬធ្វើដំណើរតាមទូក។";
-        } else {
-            status = "SAFE";
-            adviceEn = "Calm sea conditions (waves up to " + max24h + " m): safe for fishing and coastal travel.";
-            adviceKh = "សមុទ្រស្ងប់ល្អ (រលករហូតដល់ " + max24h + " ម៉ែត្រ)៖ សុវត្ថិភាពសម្រាប់ការនេសាទ និងទេសចរណ៍ឆ្នេរ។";
-        }
+        String status = max24h == null ? "INLAND_OR_UNAVAILABLE"
+                : max24h >= 2 ? "DANGEROUS" : max24h >= 1 ? "CAUTION" : "LOW_WAVES";
+        String adviceEn = (max24h == null ? "Incomplete wave forecast." : "Estimated peak wave height: " + max24h + " m.")
+                + " Wave height alone cannot establish travel safety. Check official marine warnings.";
+        String adviceKh = "កម្ពស់រលកតែមួយមុខមិនអាចបញ្ជាក់ពីសុវត្ថិភាពបានទេ។ សូមពិនិត្យការព្រមានផ្លូវការ។";
 
         return new MarineSafetyDto(
                 loc.code(), loc.nameEn(), loc.nameKh(),
@@ -538,6 +524,7 @@ public class WeatherService {
                         log.warn("Empty Open-Meteo forecast payload for {} — skipping", p.getNameEn());
                         continue;
                     }
+                    ForecastQuality.requireForecast(objectMapper.readTree(rawJson));
                     forecastRepository.save(ForecastSnapshot.builder()
                             .locationCode(p.getCode())
                             .lat(p.getLat())
@@ -558,12 +545,11 @@ public class WeatherService {
         }
     }
 
-    @Transactional
     public void cleanupOldSnapshots(int retentionDays) {
         OffsetDateTime cutoff = OffsetDateTime.now().minusDays(retentionDays);
-        weatherRepository.deleteByFetchedAtBefore(cutoff);
-        aqiRepository.deleteByFetchedAtBefore(cutoff);
-        uvRepository.deleteByFetchedAtBefore(cutoff);
+        while (weatherRepository.deleteExpiredBatch(cutoff) == 1000) { /* commit each batch */ }
+        while (aqiRepository.deleteExpiredBatch(cutoff) == 1000) { /* commit each batch */ }
+        while (uvRepository.deleteExpiredBatch(cutoff) == 1000) { /* commit each batch */ }
         log.info("Cleaned weather/AQI/UV snapshots older than {} days", retentionDays);
     }
 

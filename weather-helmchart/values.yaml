@@ -1,0 +1,162 @@
+# Shared values consumed by both the umbrella weather-api chart and its subcharts
+global:
+  postgres:
+    database: weather_db
+    username: weather
+    password: change-me-postgres-password
+    port: 5432
+  minio:
+    accessKey: minioadmin
+    secretKey: change-me-minio-secret
+    bucket: weather-knowledge
+    apiPort: 9000
+    consolePort: 9001
+
+# Main Spring Boot API (weather-api)
+replicaCount: 1
+
+image:
+  repository: cambodia-weather-api
+  tag: "1.0.0"
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+
+# Kubernetes Gateway API HTTPRoute -> Traefik Gateway (traefik/traefik-gateway)
+httpRoute:
+  enabled: true
+  parentRefs:
+    - name: traefik-gateway
+      namespace: traefik
+  hostnames:
+    - "api.weather.example.com"
+  # Set true once cert-manager has issued traefik/traefik-gateway-tls (creates HTTP->HTTPS 301 route on `web` and serves app on `websecure`)
+  redirectToHttps: false
+  httpSectionName: web
+  httpsSectionName: websecure
+  # Prevents Gateway from timing out long SSE streams (/api/v1/ai/ask-stream & /api/v1/weather/stream)
+  sseTimeouts:
+    enabled: true
+    request: "0s"
+    backendRequest: "0s"
+
+# Optional cert-manager Certificate for traefik/traefik-gateway-tls (leave false if managed cluster-wide)
+certificate:
+  enabled: false
+  name: traefik-gateway-tls
+  namespace: traefik
+  secretName: traefik-gateway-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+    - "api.weather.example.com"
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: 1000m
+    memory: 1536Mi
+
+probes:
+  liveness:
+    path: /actuator/health
+    initialDelaySeconds: 45
+    periodSeconds: 15
+    timeoutSeconds: 5
+  readiness:
+    path: /actuator/health
+    initialDelaySeconds: 25
+    periodSeconds: 10
+    timeoutSeconds: 5
+
+# Non-sensitive Spring Boot environment config
+config:
+  corsAllowedOrigins: "https://weather.local,http://localhost:3000"
+  serverForwardHeadersStrategy: "framework"
+  trustProxyHeaders: "true"
+  springdocEnabled: "false"
+
+  aiEnabled: "true"
+  aiProvider: "gemini"
+  aiBaseUrl: "https://generativelanguage.googleapis.com"
+  aiModel: "gemini-3.5-flash-lite"
+  ollamaBaseUrl: "http://ollama:11434"
+  aiEmbeddingModel: "nomic-embed-text"
+
+  minioEnabled: "true"
+  minioSyncCron: "0 */15 * * * *"
+
+  telegramEnabled: "false"
+  mailEnabled: "false"
+  mailHost: "smtp.gmail.com"
+  mailPort: "587"
+  mailUsername: ""
+  mailFrom: "no-reply@cambodia-weather.local"
+
+  bakongEnabled: "false"
+  bakongMode: "direct"
+  bakongDirectUrl: "https://api-bakong.nbc.gov.kh"
+  bakongGatewayUrl: "https://bakong-relay.seang.shop"
+  bakongAccountId: "sim_pengseang@aclb"
+  bakongMerchantName: "Cambodia Weather"
+  bakongMerchantCity: "Phnom Penh"
+  bakongCurrency: "USD"
+  bakongTestMode: "false"
+  bakongMockMode: "false"
+
+# Sensitive secrets — override via `--set` or a private values-prod.yaml (NEVER commit real secrets)
+secrets:
+  jwtSecret: "change-this-secret-key-in-production-min-32-chars"
+  geminiApiKey: ""
+  telegramBotToken: ""
+  mailPassword: ""
+  bakongToken: ""
+  bakongGatewaySecret: ""
+  bakongRelayKey: ""
+
+# Subchart 1: PostgreSQL 17 + pgvector (Longhorn PVC)
+postgres:
+  enabled: true
+  image:
+    repository: pgvector/pgvector
+    tag: pg17
+    pullPolicy: IfNotPresent
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: "longhorn"
+  resources:
+    requests:
+      cpu: 200m
+      memory: 512Mi
+    limits:
+      cpu: 1000m
+      memory: 2Gi
+
+# Subchart 2: MinIO Object Storage (Longhorn PVC)
+minio:
+  enabled: true
+  image:
+    repository: minio/minio
+    tag: latest
+    pullPolicy: IfNotPresent
+  persistence:
+    enabled: true
+    size: 10Gi
+    storageClass: "longhorn"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      cpu: 500m
+      memory: 1Gi

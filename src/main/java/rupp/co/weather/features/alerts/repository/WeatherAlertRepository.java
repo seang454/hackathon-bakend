@@ -11,10 +11,10 @@ public interface WeatherAlertRepository extends JpaRepository<WeatherAlert, Long
 
     @Query("""
             SELECT a FROM WeatherAlert a JOIN AlertRule r ON r.id = a.ruleId
-            WHERE a.active = true AND r.active = true
+            WHERE a.active = true AND r.active = true AND a.triggeredAt > :since
               AND (r.userId IS NULL OR r.userId = :userId)
               AND (:code IS NULL OR a.locationCode = :code)
             ORDER BY a.triggeredAt DESC
             """)
-    List<WeatherAlert> visibleAlerts(Long userId, String code, Pageable page);
+    List<WeatherAlert> visibleAlerts(Long userId, String code, java.time.OffsetDateTime since, Pageable page);
 }
