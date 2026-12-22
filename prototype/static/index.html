@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Srov · Cambodia yield estimator</title>
+<link rel="stylesheet" href="/vendor/leaflet.css"><link rel="stylesheet" href="/style.css">
+<script defer src="/vendor/leaflet.js"></script><script defer src="/places-km.js"></script><script defer src="/language.js"></script><script defer src="/app.js"></script>
+</head>
+<body>
+<header><nav><div class="brand"><svg viewBox="0 0 40 40" aria-hidden="true"><rect width="40" height="40" rx="12" fill="#145b42"/><path d="M20 33V13M20 25Q10 24 9 15Q20 16 20 25M20 29Q31 27 32 19Q21 20 20 29M20 19Q28 18 29 10Q21 10 20 19M20 15Q13 13 14 6Q21 8 20 15" fill="#d7ec98" stroke="#d7ec98" stroke-width="1.6"/></svg>Srov</div><span class="divider"></span><span class="sub">Cambodia · CAS 2024</span><div class="tag">Model 4 / Research demo</div><div id="languages" role="group" aria-label="Language">
+<button type="button" lang="km" data-lang="km">ខ្មែរ</button>
+<button type="button" lang="en" data-lang="en">English</button>
+</div></nav></header>
+<main>
+<div class="intro"><h1>Crop yield estimator</h1><p>Choose a Cambodian field and a planting date to explore a future yield scenario.</p></div>
+<form id="farm">
+<section class="stack">
+<article class="card location">
+<div class="bar"><h2><b>1</b> Field location</h2><button id="gps" type="button" class="outline"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 1v4m0 14v4M1 12h4m14 0h4"/><circle cx="12" cy="12" r="2"/></svg>Use GPS</button></div>
+<div class="grid three">
+<label>Province<select required id="province"></select></label><label>District<select required id="district"></select></label><label>Commune<select required id="commune"></select></label>
+</div>
+<div id="map" aria-label="Field location map"></div>
+<div class="coordinate"><span id="coords">Loading boundaries…</span><span>Click map or drag pin</span></div>
+<div id="placeError" role="alert" class="error"></div>
+<label class="confirm"><input type="checkbox" required id="confirm" disabled> I confirm this field location</label>
+</article>
+<article class="card">
+<h2><b>2</b> Crop details</h2>
+<div class="grid two">
+<label>Crop type<select id="crop"><option value="101">Rice · CAS 101</option></select></label>
+<label>Planted area <span class="unit">ha</span><input type="number" id="area" min="0.0045" max="44" step="any" required value="2"></label>
+<label>Planting date<input type="date" id="planted" required></label>
+<label>End date<input type="date" id="cutoff" required></label>
+</div>
+<label class="irrigation">Irrigation <select id="irrigation"><option value="unknown">Unspecified</option><option value="yes">Available</option><option value="no">Unavailable</option></select><small>Optional · context only</small></label>
+<small>Choose today or any future date. The end date sets the weather window only.</small>
+<button id="predict" type="submit" disabled><span id="predictText">Predict crop yield</span> <span aria-hidden="true">→</span></button>
+<div class="error" id="failure" role="alert"></div>
+</article>
+</section>
+<section class="stack">
+<article id="result" aria-live="polite">
+<div class="eyebrow">PLANNING ESTIMATE</div>
+<div id="estimate"><h2>Ready when you are</h2><p>Confirm your field and select Predict crop yield to calculate the estimate.</p></div>
+<svg class="fields" viewBox="0 0 500 115" preserveAspectRatio="none" aria-hidden="true"><circle cx="420" cy="55" r="34" fill="#e3c777"/><path fill="#598961" d="M0 105Q165 120 330 64T500 31V115H0"/><path fill="#95b36d" d="M0 90Q195 47 355 81T500 70V115H0"/><path fill="#327654" d="M0 100Q120 55 290 97Q399 125 500 52V115H0"/><path fill="none" stroke="#cae795" opacity=".55" d="M1 110Q116 60 276 107T500 63M50 115Q125 75 268 115M360 114Q440 111 500 76M422 115Q473 104 500 89M150 115Q170 107 215 115"/></svg>
+</article>
+<article class="card conditions">
+<div class="bar"><h2>Field conditions</h2><span id="status" role="status">Loading…</span></div>
+<p id="where"></p>
+<div id="weather" class="block"></div>
+<div id="rain" class="block"></div>
+<div id="soil" class="block"></div>
+<div id="model" class="block"></div>
+<button type="button" id="refresh" class="outline">Refresh conditions</button>
+</article>
+<details class="card"><summary>Sources &amp; limitations</summary>
+<p>Yield is a planning scenario based on past CAS harvests, provincial soil and historical ERA5 and CHIRPS averages for the month before planting. The same province, planting month and area give the same yield across years. Future seasons have not been validated.</p>
+<p>Open-Meteo provides up to 16 days of forecasts from today. Weather, end date and irrigation are for context only. Dry days have less than 1 mm of precipitation and heavy days at least 20 mm.</p>
+<p>Soil averages cover all land in the province at 5–15 cm depth. Commune pins are representative points. A selected coordinate goes to weather providers and map tiles are requested from OpenStreetMap. Forecasts are cached for 15 minutes.</p>
+<p>Sources: CAS 2024, local Cambodia 2025 lists, <a href="https://data.humdata.org/dataset/cod-ab-khm">OCHA HDX</a>, <a href="https://open-meteo.com/">Open-Meteo</a>, <a href="https://data.humdata.org/dataset/khm-rainfall-subnational">WFP CHIRPS</a>, <a href="https://soilgrids.org/">ISRIC SoilGrids</a>, <a href="https://github.com/open-admin-data/cambodia-administrative-divisions">Open Admin Data</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>).</p>
+</details>
+</section>
+</form>
+</main>
+</body></html>
