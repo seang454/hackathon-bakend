@@ -15,17 +15,8 @@ spec:
       releaseName: cambodia-weather
       valueFiles:
         - values.yaml
-      # Keep real passwords/API keys OUT of Git — override them here via `argocd app set`
-      # or mount an existing Kubernetes Secret.
-      parameters:
-        - name: postgres.enabled
-          value: "true"
-        - name: minio.enabled
-          value: "true"
-        - name: ollama.enabled
-          value: "true"
-        - name: backend.enabled
-          value: "true"
+      # All subchart toggles (postgres/minio/ollama/backend) come directly from weather-helmchart/values.yaml.
+      # Inject real passwords/API keys via `argocd app set` or Argo CD UI -> Parameters.
   destination:
     server: https://kubernetes.default.svc
     namespace: weather
