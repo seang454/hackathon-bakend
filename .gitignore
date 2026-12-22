@@ -1,0 +1,36 @@
+# Local survey inputs, derived data, reports and fitted estimators
+/data/
+/reports/
+/models/
+*.dta
+*.csv
+*.tsv
+*.sav
+*.xlsx
+*.xls
+*.parquet
+*.feather
+*.joblib
+*.pkl
+*.pickle
+*.zip
+*.gz
+*.sqlite*
+*.db
+catboost_info/
+
+# Environments, credentials and caches
+.venv*/
+venv/
+.env*
+!.env.example
+*.pem
+*.key
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.pytest_cache/
+.DS_Store
+*.log
+.vscode/
+.idea/
