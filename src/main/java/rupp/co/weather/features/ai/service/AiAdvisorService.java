@@ -367,7 +367,7 @@ public class AiAdvisorService {
             AtomicBoolean emittedAnyChunk = new AtomicBoolean();
             try {
                 control.start();
-                CurrentWeatherDto current =            CurrentWeatherDto current = loc != null ? safeGet(() -> weatherService.getCurrentWeather(loc.code())) : null;
+                CurrentWeatherDto current = loc != null ? safeGet(() -> weatherService.getCurrentWeather(loc.code())) : null;
                 FarmingAdvisoryDto advisory = (loc != null && cropCode != null)
                         ? safeGet(() -> agricultureService.getAdvisory(loc.code(), cropCode))
                         : null;

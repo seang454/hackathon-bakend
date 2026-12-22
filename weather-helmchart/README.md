@@ -66,13 +66,27 @@ kubectl apply -f https://raw.githubusercontent.com/seang454/hackathon-bakend/mas
 # 2. Get Argo CD initial admin password (if needed)
 kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" | base64 -d; echo
 
-# 3. Log in & inject production secrets (or set them in Argo CD UI -> App Details -> Parameters -> Edit)
+# 3. Generate a strong 64-char JWT secret
+openssl rand -hex 32
+
+# 4. Log in & inject all production secrets + feature flags (or edit in Argo CD UI -> App Details -> Parameters)
 argocd login argocd-weather.seang.shop --username admin --grpc-web
 argocd app set cambodia-weather \
-  -p global.postgres.password="STRONG_DB_PASSWORD" \
-  -p global.minio.secretKey="STRONG_MINIO_SECRET" \
-  -p backend.secrets.jwtSecret="STRONG_32_PLUS_CHAR_JWT_SECRET" \
-  -p backend.secrets.geminiApiKey="YOUR_GEMINI_API_KEY"
+  -p global.postgres.password="<STRONG_DB_PASSWORD>" \
+  -p global.minio.secretKey="<STRONG_MINIO_SECRET>" \
+  -p backend.secrets.jwtSecret="<GENERATED_64_CHAR_JWT_SECRET>" \
+  -p backend.secrets.geminiApiKey="<YOUR_GEMINI_API_KEY>" \
+  -p backend.config.telegramEnabled="true" \
+  -p backend.secrets.telegramBotToken="<YOUR_TELEGRAM_BOT_TOKEN>" \
+  -p backend.config.mailEnabled="true" \
+  -p backend.config.mailUsername="pengseangsim210@gmail.com" \
+  -p backend.secrets.mailPassword="<YOUR_GMAIL_APP_PASSWORD>" \
+  -p backend.config.bakongEnabled="true" \
+  -p backend.secrets.bakongToken="<YOUR_BAKONG_TOKEN>"
+
+# 5. If postgres already initialized earlier, sync the DB user password to match:
+kubectl -n weather exec cambodia-weather-postgres-0 -- \
+  psql -U weather -d weather_db -c "ALTER USER weather WITH PASSWORD '<STRONG_DB_PASSWORD>';"
 ```
 
 ### C. Verify Let's Encrypt HTTPS (`cert-manager` + Traefik Gateway API)
@@ -120,14 +134,17 @@ When `backend.enabled=false` on Kubernetes, you can run `WeatherApplication` in 
    MINIO_SECRET_KEY=<server-minio-secret-key>
    OLLAMA_BASE_URL=http://localhost:11435
    ```
-2. Forward the 3 internal cluster services (using `11435` for Ollama so it never conflicts with local Windows Ollama on `11434`):
+2. Forward all 3 internal cluster services in the background on `master01` (using `11435` for Ollama so it never conflicts with local Windows Ollama on `11434`):
    ```bash
-   kubectl -n weather port-forward svc/cambodia-weather-postgres 5432:5432
-   kubectl -n weather port-forward svc/cambodia-weather-minio 9000:9000
-   kubectl -n weather port-forward svc/cambodia-weather-ollama 11435:11434
+   kubectl -n weather port-forward svc/cambodia-weather-postgres 5432:5432 &
+   kubectl -n weather port-forward svc/cambodia-weather-minio 9000:9000 &
+   kubectl -n weather port-forward svc/cambodia-weather-ollama 11435:11434 &
    ```
-   *(If `kubectl` runs only on `master01`, open 1 SSH tunnel from Windows: `ssh -L 5432:127.0.0.1:5432 -L 9000:127.0.0.1:9000 -L 11435:127.0.0.1:11435 ubuntu@<MASTER01_IP>`.)*
-3. Verify `nomic-embed-text` is pulled inside the K8s Ollama pod:
+3. Open 1 encrypted SSH tunnel from Windows PowerShell (**do NOT open ports `5432`, `9000`, or `11435` on your VPS firewall** — everything tunnels safely over SSH port `22`):
+   ```powershell
+   ssh -N -L 5432:127.0.0.1:5432 -L 9000:127.0.0.1:9000 -L 11435:127.0.0.1:11435 ubuntu@<MASTER01_IP>
+   ```
+4. Verify `nomic-embed-text` is pulled inside the K8s Ollama pod:
    ```bash
    kubectl -n weather exec deploy/cambodia-weather-ollama -- ollama list
    ```
