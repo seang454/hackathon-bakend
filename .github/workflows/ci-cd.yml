@@ -1,0 +1,104 @@
+name: Build, Push Image & Trigger Argo CD GitOps
+
+on:
+  push:
+    branches:
+      - master
+    paths-ignore:
+      - "weather-helmchart/**"
+      - "argocd/**"
+      - "**.md"
+      - "http/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  packages: write
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-push-and-update-helm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute short image tag
+        id: meta
+        run: |
+          SHORT_SHA=$(echo "${GITHUB_SHA}" | cut -c1-7)
+          IMAGE_LOWER=$(echo "${IMAGE_NAME}" | tr '[:upper:]' '[:lower:]')
+          echo "tag=${SHORT_SHA}" >> "$GITHUB_OUTPUT"
+          echo "image=${REGISTRY}/${IMAGE_LOWER}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry (GHCR)
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push Spring Boot Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          tags: |
+            ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+            ${{ steps.meta.outputs.image }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Update backend image tag in weather-helmchart/values.yaml (GitOps)
+        run: |
+          python3 - <<'EOF'
+          import re
+          from pathlib import Path
+
+          image_repo = "${{ steps.meta.outputs.image }}"
+          image_tag = "${{ steps.meta.outputs.tag }}"
+          values_path = Path("weather-helmchart/values.yaml")
+          text = values_path.read_text(encoding="utf-8")
+
+          pattern = re.compile(
+              r"(backend:\s*(?:\n(?:  #.*|  [^\n]*))*?\n  image:\n    repository:\s*)([^\n]+)(\n    tag:\s*)([^\n]+)",
+              re.MULTILINE,
+          )
+          updated, count = pattern.subn(
+              lambda m: f'{m.group(1)}{image_repo}{m.group(3)}"{image_tag}"',
+              text,
+              count=1,
+          )
+          assert count == 1, "Could not locate backend.image block in weather-helmchart/values.yaml"
+          values_path.write_text(updated, encoding="utf-8")
+          print(f"Updated weather-helmchart/values.yaml -> {image_repo}:{image_tag}")
+          EOF
+
+      - name: Commit updated Helm values to master
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if ! git diff --quiet weather-helmchart/values.yaml; then
+            git add weather-helmchart/values.yaml
+            git commit -m "chore(gitops): bump backend image to ${{ steps.meta.outputs.tag }} [skip ci]"
+            git push origin HEAD:master
+          else
+            echo "No changes to weather-helmchart/values.yaml"
+          fi
+
+      - name: Trigger immediate Argo CD sync (optional if ARGOCD_SERVER & ARGOCD_AUTH_TOKEN are set)
+        if: ${{ secrets.ARGOCD_SERVER != '' && secrets.ARGOCD_AUTH_TOKEN != '' }}
+        run: |
+          curl -fsSL -X POST "https://${{ secrets.ARGOCD_SERVER }}/api/v1/applications/cambodia-weather/sync" \
+            -H "Authorization: Bearer ${{ secrets.ARGOCD_AUTH_TOKEN }}" \
+            -H "Content-Type: application/json" \
+            -d '{"prune": true}'

@@ -16,6 +16,25 @@ global:
     model: nomic-embed-text
 
 # ==========================================================
+# Automated HTTPS via cert-manager + Traefik Gateway API
+# Issues TLS secret `traefik/traefik-gateway-tls` even when backend.enabled=false
+# ==========================================================
+tls:
+  enabled: true
+  createClusterIssuer: true
+  clusterIssuerName: letsencrypt-prod
+  email: pengseangsim210@gmail.com
+  acmeServer: https://acme-v02.api.letsencrypt.org/directory
+  certificateName: traefik-gateway-tls
+  secretName: traefik-gateway-tls
+  gatewayRef:
+    name: traefik-gateway
+    namespace: traefik
+  dnsNames:
+    - "backend-weather.seang.shop"
+    - "minio-weather.seang.shop"
+
+# ==========================================================
 # Subchart 1: PostgreSQL 17 + pgvector (Longhorn PVC)
 # ==========================================================
 postgres:
@@ -26,7 +45,7 @@ postgres:
     pullPolicy: IfNotPresent
   persistence:
     enabled: true
-    size: 10Gi
+    size: 50Gi
     storageClass: "longhorn"
   resources:
     requests:
@@ -47,7 +66,7 @@ minio:
     pullPolicy: IfNotPresent
   persistence:
     enabled: true
-    size: 10Gi
+    size: 50Gi
     storageClass: "longhorn"
   httpRoute:
     enabled: true
@@ -78,7 +97,7 @@ ollama:
     pullPolicy: IfNotPresent
   persistence:
     enabled: true
-    size: 5Gi
+    size: 20Gi
     storageClass: "longhorn"
   resources:
     requests:
@@ -105,8 +124,8 @@ backend:
     targetMemoryUtilizationPercentage: 80
 
   image:
-    repository: cambodia-weather-api
-    tag: "1.0.0"
+    repository: ghcr.io/seang454/hackathon-bakend
+    tag: "latest"
     pullPolicy: IfNotPresent
 
   imagePullSecrets: []

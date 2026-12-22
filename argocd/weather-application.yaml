@@ -1,0 +1,44 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cambodia-weather
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/seang454/hackathon-bakend.git
+    targetRevision: master
+    path: weather-helmchart
+    helm:
+      releaseName: cambodia-weather
+      valueFiles:
+        - values.yaml
+      # Keep real passwords/API keys OUT of Git — override them here via `argocd app set`
+      # or mount an existing Kubernetes Secret.
+      parameters:
+        - name: postgres.enabled
+          value: "true"
+        - name: minio.enabled
+          value: "true"
+        - name: ollama.enabled
+          value: "true"
+        - name: backend.enabled
+          value: "true"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: weather
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

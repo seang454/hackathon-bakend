@@ -1,0 +1,36 @@
+{{- if .Values.tls.enabled -}}
+{{- if .Values.tls.createClusterIssuer }}
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: {{ .Values.tls.clusterIssuerName }}
+spec:
+  acme:
+    email: {{ .Values.tls.email | quote }}
+    server: {{ .Values.tls.acmeServer | quote }}
+    privateKeySecretRef:
+      name: {{ .Values.tls.clusterIssuerName }}-account-key
+    solvers:
+      - http01:
+          gatewayHTTPRoute:
+            parentRefs:
+              - name: {{ .Values.tls.gatewayRef.name }}
+                namespace: {{ .Values.tls.gatewayRef.namespace }}
+                kind: Gateway
+---
+{{- end }}
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ .Values.tls.certificateName }}
+  namespace: {{ .Values.tls.gatewayRef.namespace }}
+spec:
+  secretName: {{ .Values.tls.secretName }}
+  issuerRef:
+    name: {{ .Values.tls.clusterIssuerName }}
+    kind: ClusterIssuer
+  dnsNames:
+    {{- range .Values.tls.dnsNames }}
+    - {{ . | quote }}
+    {{- end }}
+{{- end }}

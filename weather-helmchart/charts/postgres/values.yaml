@@ -13,7 +13,7 @@ password: change-me-postgres-password
 
 persistence:
   enabled: true
-  size: 10Gi
+  size: 50Gi
   storageClass: "longhorn"
 
 resources:
