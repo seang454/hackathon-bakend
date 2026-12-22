@@ -76,9 +76,18 @@ argocd app set cambodia-weather \
 ```
 
 ### C. Verify Let's Encrypt HTTPS (`cert-manager` + Traefik Gateway API)
+If your cluster already manages `traefik/traefik-gateway-cert` (default `tls.enabled: false`), ensure all 3 hostnames are listed in its `spec.dnsNames`:
 ```bash
-# Ensure cert-manager has Gateway API enabled & watch TLS certificate become READY=True
-kubectl -n traefik get certificate,secret traefik-gateway-tls
+kubectl -n traefik patch certificate traefik-gateway-cert --type='json' -p='[
+  {"op": "replace", "path": "/spec/dnsNames", "value": [
+    "argocd-weather.seang.shop",
+    "minio-weather.seang.shop",
+    "backend-weather.seang.shop"
+  ]}
+]'
+
+# Watch TLS certificate become READY=True (~30s):
+kubectl -n traefik get certificate traefik-gateway-cert
 
 # Once READY=True, enable HTTP -> HTTPS 301 redirects on both domains:
 argocd app set cambodia-weather \
@@ -100,7 +109,32 @@ kubectl -n weather port-forward svc/cambodia-weather-postgres 5432:5432
 
 ---
 
-## 5. Manual Helm CLI Alternative (Without Argo CD)
+## 5. Run Spring Boot Locally Connected to Server PostgreSQL + MinIO + Ollama
+
+When `backend.enabled=false` on Kubernetes, you can run `WeatherApplication` in IntelliJ while storing all data on your Kubernetes server:
+
+1. Stop local Docker containers (`docker compose down`) and set these in local `.env`:
+   ```env
+   SPRING_DOCKER_COMPOSE_ENABLED=false
+   SPRING_DATASOURCE_PASSWORD=<server-postgres-password>
+   MINIO_SECRET_KEY=<server-minio-secret-key>
+   OLLAMA_BASE_URL=http://localhost:11435
+   ```
+2. Forward the 3 internal cluster services (using `11435` for Ollama so it never conflicts with local Windows Ollama on `11434`):
+   ```bash
+   kubectl -n weather port-forward svc/cambodia-weather-postgres 5432:5432
+   kubectl -n weather port-forward svc/cambodia-weather-minio 9000:9000
+   kubectl -n weather port-forward svc/cambodia-weather-ollama 11435:11434
+   ```
+   *(If `kubectl` runs only on `master01`, open 1 SSH tunnel from Windows: `ssh -L 5432:127.0.0.1:5432 -L 9000:127.0.0.1:9000 -L 11435:127.0.0.1:11435 ubuntu@<MASTER01_IP>`.)*
+3. Verify `nomic-embed-text` is pulled inside the K8s Ollama pod:
+   ```bash
+   kubectl -n weather exec deploy/cambodia-weather-ollama -- ollama list
+   ```
+
+---
+
+## 6. Manual Helm CLI Alternative (Without Argo CD)
 
 ```bash
 helm lint ./weather-helmchart
