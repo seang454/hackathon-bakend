@@ -29,3 +29,6 @@ def frame(rows):
     x = planting_features(df)
     x[CLIMATE+SOIL] = df[CLIMATE+SOIL].astype(float)
     return x[INPUTS]
+
+# Observed planted hectares in CAS 2024.
+AREA_LIMITS = {'101': (.0045, 44), '102': (.02, 14), '203': (.0005, 16), '105': (.001, 16)}
