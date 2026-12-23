@@ -75,7 +75,7 @@ minio:
         namespace: traefik
     hostnames:
       - "minio-weather.seang.shop"
-    redirectToHttps: false
+    redirectToHttps: true
     httpSectionName: web
     httpsSectionName: websecure
   resources:
@@ -148,11 +148,11 @@ backend:
         namespace: traefik
     hostnames:
       - "backend-weather.seang.shop"
-    redirectToHttps: false
+    redirectToHttps: true
     httpSectionName: web
     httpsSectionName: websecure
     sseTimeouts:
-      enabled: true
+      enabled: false
       request: "0s"
       backendRequest: "0s"
 

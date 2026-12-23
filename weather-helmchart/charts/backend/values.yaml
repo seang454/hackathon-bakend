@@ -62,12 +62,12 @@ resources:
 
 probes:
   liveness:
-    path: /actuator/health
+    path: /actuator/health/liveness
     initialDelaySeconds: 45
     periodSeconds: 15
     timeoutSeconds: 5
   readiness:
-    path: /actuator/health
+    path: /actuator/health/readiness
     initialDelaySeconds: 25
     periodSeconds: 10
     timeoutSeconds: 5
