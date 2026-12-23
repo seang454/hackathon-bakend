@@ -96,9 +96,15 @@ jobs:
           fi
 
       - name: Trigger immediate Argo CD sync (optional if ARGOCD_SERVER & ARGOCD_AUTH_TOKEN are set)
-        if: ${{ secrets.ARGOCD_SERVER != '' && secrets.ARGOCD_AUTH_TOKEN != '' }}
+        env:
+          ARGOCD_SERVER: ${{ secrets.ARGOCD_SERVER }}
+          ARGOCD_AUTH_TOKEN: ${{ secrets.ARGOCD_AUTH_TOKEN }}
         run: |
-          curl -fsSL -X POST "https://${{ secrets.ARGOCD_SERVER }}/api/v1/applications/cambodia-weather/sync" \
-            -H "Authorization: Bearer ${{ secrets.ARGOCD_AUTH_TOKEN }}" \
-            -H "Content-Type: application/json" \
-            -d '{"prune": true}'
+          if [ -n "$ARGOCD_SERVER" ] && [ -n "$ARGOCD_AUTH_TOKEN" ]; then
+            curl -fsSL -X POST "https://${ARGOCD_SERVER}/api/v1/applications/cambodia-weather/sync" \
+              -H "Authorization: Bearer ${ARGOCD_AUTH_TOKEN}" \
+              -H "Content-Type: application/json" \
+              -d '{"prune": true}'
+          else
+            echo "Skipping direct Argo CD API sync (Argo CD GitHub webhook / polling will auto-sync)."
+          fi
