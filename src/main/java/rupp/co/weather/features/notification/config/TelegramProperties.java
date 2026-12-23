@@ -13,4 +13,6 @@ public class TelegramProperties {
     private boolean enabled = false;
     private String baseUrl = "https://api.telegram.org";
     private String botToken = "";
+    private String botUsername = "CambodiaWeatherAlertBot";
+    private String webhookUrl = "https://backend-weather.seang.shop/api/v1/auth/telegram/webhook";
 }

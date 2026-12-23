@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import rupp.co.weather.features.auth.domain.FavoriteLocation;
@@ -20,8 +21,11 @@ import rupp.co.weather.features.auth.dto.RegisterRequestDto;
 import rupp.co.weather.features.auth.dto.TelegramLoginRequestDto;
 import rupp.co.weather.features.auth.service.AuthService;
 import rupp.co.weather.features.auth.service.JwtService;
+import rupp.co.weather.features.auth.service.TelegramBotLoginService;
+import tools.jackson.databind.JsonNode;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -30,6 +34,7 @@ import java.util.List;
 public class AuthController {
 
     private final AuthService authService;
+    private final TelegramBotLoginService telegramBotLoginService;
 
     @PostMapping("/register")
     @Operation(summary = "Register a user by email or phone (first registered user gets ROLE_ADMIN)")
@@ -47,6 +52,30 @@ public class AuthController {
     @Operation(summary = "Login or register via Telegram Login Widget (verifies HMAC-SHA256 signature & auto-subscribes alerts)")
     public AuthResponseDto telegramLogin(@Valid @RequestBody TelegramLoginRequestDto request) {
         return authService.telegramLogin(request);
+    }
+
+    @PostMapping("/telegram/start")
+    @Operation(summary = "Start 1-Tap Telegram Bot deep-link login and return t.me/CambodiaWeatherAlertBot?start=login_<token>")
+    public Map<String, Object> startTelegramBotLogin(@RequestBody(required = false) Map<String, String> body) {
+        String locationCode = body != null ? body.get("locationCode") : null;
+        String preferredLang = body != null ? body.get("preferredLang") : "km";
+        return telegramBotLoginService.startLogin(locationCode, preferredLang);
+    }
+
+    @GetMapping("/telegram/status/{token}")
+    @Operation(summary = "Poll 1-Tap Telegram Bot login approval status")
+    public Map<String, Object> telegramBotLoginStatus(@PathVariable String token) {
+        return telegramBotLoginService.checkStatus(token);
+    }
+
+    @PostMapping("/telegram/webhook")
+    @Operation(summary = "Telegram Bot webhook receiver for /start login_<token> approvals")
+    public Map<String, Object> telegramWebhook(
+            @RequestHeader(value = "X-Telegram-Bot-Api-Secret-Token", required = false) String secretHeader,
+            @RequestBody JsonNode update
+    ) {
+        telegramBotLoginService.handleWebhookUpdate(secretHeader, update);
+        return Map.of("ok", true);
     }
 
     @GetMapping("/me")

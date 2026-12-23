@@ -38,4 +38,28 @@ public class TelegramBotClient {
         }
         return true;
     }
+
+    public boolean setWebhook(String webhookUrl, String secretToken) {
+        if (!properties.isEnabled() || properties.getBotToken() == null || properties.getBotToken().isBlank()) {
+            return false;
+        }
+        if (webhookUrl == null || webhookUrl.isBlank()) {
+            return false;
+        }
+        String url = properties.getBaseUrl() + "/bot" + properties.getBotToken() + "/setWebhook";
+        var response = externalRestClient
+                .post()
+                .uri(url)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(Map.of(
+                        "url", webhookUrl,
+                        "secret_token", secretToken,
+                        "allowed_updates", java.util.List.of("message")
+                ))
+                .retrieve()
+                .body(tools.jackson.databind.JsonNode.class);
+        boolean ok = response != null && response.path("ok").asBoolean(false);
+        log.info("Telegram setWebhook({}) -> ok={}", webhookUrl, ok);
+        return ok;
+    }
 }

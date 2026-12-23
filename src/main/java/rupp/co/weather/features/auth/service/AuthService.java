@@ -172,6 +172,46 @@ public class AuthService {
         return toAuthResponse(user, token);
     }
 
+    @Transactional
+    public AuthResponseDto completeTelegramBotLogin(String chatId, String displayName, String locationCode, String preferredLang) {
+        String lang = (preferredLang != null && preferredLang.trim().equalsIgnoreCase("en")) ? "en" : "km";
+        User user = userRepository.findByTelegramChatId(chatId).orElse(null);
+        if (user == null) {
+            String role = (autoPromoteFirstAdmin && userRepository.count() == 0) ? "ROLE_ADMIN" : "ROLE_USER";
+            user = userRepository.save(User.builder()
+                    .fullName(displayName)
+                    .passwordHash(passwordEncoder.encode("tg-" + UUID.randomUUID()))
+                    .role(role)
+                    .preferredLang(lang)
+                    .telegramChatId(chatId)
+                    .createdAt(OffsetDateTime.now())
+                    .build());
+        } else if (user.getFullName() == null || user.getFullName().isBlank()) {
+            user.setFullName(displayName);
+            user = userRepository.save(user);
+        }
+
+        String loc = DataCleaner.normalizeAdminCode(locationCode);
+        if (loc != null) {
+            final Long uid = user.getId();
+            boolean alreadySubscribed = notificationService.listActiveSubscriptions(uid, false).stream()
+                    .anyMatch(s -> "TELEGRAM".equalsIgnoreCase(s.getChannel())
+                            && chatId.equals(s.getTarget())
+                            && loc.equals(s.getLocationCode()));
+            if (!alreadySubscribed) {
+                try {
+                    notificationService.subscribe(uid, new SubscriptionRequestDto(loc, "TELEGRAM", chatId, lang));
+                } catch (Exception ignored) {
+                    // Best-effort auto-subscription
+                }
+            }
+        }
+
+        String subject = user.getEmail() != null ? user.getEmail() : ("tg:" + chatId);
+        String token = jwtService.generateToken(user.getId(), subject, user.getRole());
+        return toAuthResponse(user, token);
+    }
+
     private void verifyTelegramSignature(TelegramLoginRequestDto req, String botToken) {
         long nowSeconds = Instant.now().getEpochSecond();
         if (req.authDate() == null || Math.abs(nowSeconds - req.authDate()) > 86400) {
