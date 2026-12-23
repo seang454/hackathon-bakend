@@ -112,7 +112,7 @@ ollama:
 # Set enabled: false to deploy ONLY postgres + minio + ollama first!
 # ==========================================================
 backend:
-  enabled: false
+  enabled: true
   replicaCount: 1
 
   # HorizontalPodAutoscaler (uses kube-system/metrics-server)
