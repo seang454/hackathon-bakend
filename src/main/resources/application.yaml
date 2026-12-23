@@ -18,6 +18,12 @@ spring:
     url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/weather_db}
     username: ${SPRING_DATASOURCE_USERNAME:weather}
     password: ${SPRING_DATASOURCE_PASSWORD:weather}
+    hikari:
+      maximum-pool-size: ${DB_POOL_MAX_SIZE:10}
+      minimum-idle: 2
+      keepalive-time: 30000
+      idle-timeout: 60000
+      max-lifetime: 180000
   jpa:
     open-in-view: false
     hibernate:
@@ -38,8 +44,8 @@ spring:
       lifecycle-management: start_only
   servlet:
     multipart:
-      max-file-size: 25MB
-      max-request-size: 27MB
+      max-file-size: 100MB
+      max-request-size: 105MB
   ai:
     model:
       chat: google-genai
@@ -80,6 +86,12 @@ management:
     web:
       exposure:
         include: health,info,caches
+
+logging:
+  level:
+    org.springframework.ai.reader.pdf: OFF
+    org.springframework.ai.transformer.splitter: WARN
+    org.apache.pdfbox: ERROR
 
 app:
   dataef:
@@ -184,6 +196,7 @@ app:
     embedding-model: ${AI_EMBEDDING_MODEL:nomic-embed-text}
     rag-top-k: ${AI_RAG_TOP_K:4}
     rag-similarity-threshold: ${AI_RAG_SIMILARITY_THRESHOLD:0.55}
+    sync-concurrency: ${AI_SYNC_CONCURRENCY:4}
 
   storage:
     minio:

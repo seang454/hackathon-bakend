@@ -19,6 +19,17 @@ spec:
         - name: postgres
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "-c"
+            - "max_connections=200"
+            - "-c"
+            - "tcp_keepalives_idle=30"
+            - "-c"
+            - "tcp_keepalives_interval=10"
+            - "-c"
+            - "tcp_keepalives_count=3"
+            - "-c"
+            - "idle_session_timeout=300000"
           ports:
             - name: postgres
               containerPort: 5432

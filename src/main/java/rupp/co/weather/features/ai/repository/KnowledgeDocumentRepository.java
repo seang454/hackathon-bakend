@@ -8,5 +8,6 @@ import java.util.Optional;
 
 public interface KnowledgeDocumentRepository extends JpaRepository<KnowledgeDocument, Long> {
     List<KnowledgeDocument> findAllByOrderByUploadedAtDesc();
+    List<KnowledgeDocument> findByStorageBucket(String storageBucket);
     Optional<KnowledgeDocument> findByStorageBucketAndStorageKey(String storageBucket, String storageKey);
 }

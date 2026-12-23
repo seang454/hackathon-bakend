@@ -25,13 +25,19 @@ import rupp.co.weather.features.ai.repository.KnowledgeDocumentRepository;
 
 import java.io.IOException;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /**
  * Standard Spring AI ETL & RAG pipeline for Enterprise PDF Knowledge Documents:
@@ -43,7 +49,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RequiredArgsConstructor
 public class KnowledgeIngestionService {
 
-    private static final long MAX_PDF_BYTES = 25L * 1024 * 1024;
+    private static final long MAX_PDF_BYTES = 100L * 1024 * 1024;
+    private static final int VECTOR_BATCH_SIZE = 64;
     private static final Set<String> KNOWN_CROPS = Set.of(
             "RICE_WET", "RICE_DRY", "CASSAVA", "VEGETABLES", "CORN", "PEPPER"
     );
@@ -67,7 +74,7 @@ public class KnowledgeIngestionService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PDF file is required.");
         }
         if (file.getSize() > MAX_PDF_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "PDF exceeds maximum size of 25 MB.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PDF exceeds maximum size of 100 MB.");
         }
 
         byte[] bytes;
@@ -100,7 +107,7 @@ public class KnowledgeIngestionService {
 
     /**
      * Scans MinIO bucket for PDFs dropped directly (e.g. by a Python scraper) and indexes
-     * any new or updated (ETag changed) PDFs into PostgreSQL pgvector.
+     * any new or updated (ETag changed) PDFs into PostgreSQL pgvector in parallel.
      */
     public Map<String, Object> syncFromMinio() {
         if (!minioStorageService.isEnabled()) {
@@ -111,78 +118,115 @@ public class KnowledgeIngestionService {
         }
 
         int scanned = 0;
-        int indexed = 0;
-        int updated = 0;
-        int skipped = 0;
-        int failed = 0;
+        AtomicInteger indexed = new AtomicInteger();
+        AtomicInteger updated = new AtomicInteger();
+        AtomicInteger skipped = new AtomicInteger();
+        AtomicInteger failed = new AtomicInteger();
+        AtomicInteger processed = new AtomicInteger();
         String bucket = minioStorageService.getBucket();
 
         try {
             List<MinioStorageService.MinioPdfObject> objects = minioStorageService.listPdfObjects();
             scanned = objects.size();
 
+            // Preload all existing documents in 1 DB query instead of N queries
+            Map<String, KnowledgeDocument> existingByKey = documentRepository.findByStorageBucket(bucket)
+                    .stream()
+                    .filter(doc -> doc.getStorageKey() != null)
+                    .collect(Collectors.toMap(
+                            KnowledgeDocument::getStorageKey,
+                            Function.identity(),
+                            (a, b) -> a
+                    ));
+
+            List<MinioStorageService.MinioPdfObject> pending = new ArrayList<>();
             for (MinioStorageService.MinioPdfObject obj : objects) {
+                if (obj.sizeBytes() <= 0 || obj.sizeBytes() > MAX_PDF_BYTES) {
+                    log.warn("Skipping MinIO PDF {} (invalid size {} bytes)", obj.objectKey(), obj.sizeBytes());
+                    skipped.incrementAndGet();
+                    continue;
+                }
+                KnowledgeDocument existing = existingByKey.get(obj.objectKey());
+                if (existing != null
+                        && Objects.equals(existing.getStorageEtag(), obj.etag())
+                        && "INDEXED".equals(existing.getStatus())) {
+                    skipped.incrementAndGet();
+                    continue;
+                }
+                pending.add(obj);
+            }
+
+            int totalPending = pending.size();
+            int workers = Math.max(1, Math.min(8, aiProperties.getSyncConcurrency()));
+            if (totalPending > 0) {
+                log.info("Starting parallel MinIO PDF sync: pending={} (skipped={}, workers={})",
+                        totalPending, skipped.get(), workers);
+
+                ExecutorService pool = Executors.newFixedThreadPool(workers);
                 try {
-                    if (obj.sizeBytes() <= 0 || obj.sizeBytes() > MAX_PDF_BYTES) {
-                        log.warn("Skipping MinIO PDF {} (invalid size {} bytes)", obj.objectKey(), obj.sizeBytes());
-                        skipped++;
-                        continue;
+                    List<Future<?>> futures = new ArrayList<>(totalPending);
+                    for (MinioStorageService.MinioPdfObject obj : pending) {
+                        KnowledgeDocument existing = existingByKey.get(obj.objectKey());
+                        futures.add(pool.submit(() -> {
+                            try {
+                                byte[] bytes = minioStorageService.downloadObject(bucket, obj.objectKey());
+                                if (!isPdfHeader(bytes)) {
+                                    log.warn("Skipping MinIO object {} — not a valid %PDF- file", obj.objectKey());
+                                    failed.incrementAndGet();
+                                    return;
+                                }
+
+                                String fileName = extractFileName(obj.objectKey());
+                                String title = humanizeTitle(fileName);
+                                String category = inferCategoryFromKey(obj.objectKey());
+                                String cropCode = inferCropFromKey(obj.objectKey());
+
+                                indexPdfBytes(
+                                        existing, bytes, fileName, title, category, cropCode,
+                                        bucket, obj.objectKey(), obj.etag(), null, false
+                                );
+
+                                if (existing != null) {
+                                    updated.incrementAndGet();
+                                } else {
+                                    indexed.incrementAndGet();
+                                }
+                            } catch (Exception | StackOverflowError ex) {
+                                failed.incrementAndGet();
+                                log.warn("Failed to sync MinIO PDF {}: {}", obj.objectKey(), ex.toString());
+                            } finally {
+                                int done = processed.incrementAndGet();
+                                if (done % 10 == 0 || done == totalPending) {
+                                    log.info("MinIO PDF sync progress: {}/{} (indexed={}, updated={}, failed={})",
+                                            done, totalPending, indexed.get(), updated.get(), failed.get());
+                                }
+                            }
+                        }));
                     }
-
-                    Optional<KnowledgeDocument> existingOpt = documentRepository
-                            .findByStorageBucketAndStorageKey(bucket, obj.objectKey());
-
-                    if (existingOpt.isPresent()) {
-                        KnowledgeDocument existing = existingOpt.get();
-                        boolean sameEtag = Objects.equals(existing.getStorageEtag(), obj.etag());
-                        boolean alreadyIndexed = "INDEXED".equals(existing.getStatus());
-                        if (sameEtag && alreadyIndexed) {
-                            skipped++;
-                            continue;
+                    for (Future<?> future : futures) {
+                        try {
+                            future.get();
+                        } catch (Exception ex) {
+                            log.warn("Worker task interrupted during MinIO sync: {}", ex.toString());
                         }
                     }
-
-                    byte[] bytes = minioStorageService.downloadObject(bucket, obj.objectKey());
-                    if (!isPdfHeader(bytes)) {
-                        log.warn("Skipping MinIO object {} — not a valid %PDF- file", obj.objectKey());
-                        failed++;
-                        continue;
-                    }
-
-                    String fileName = extractFileName(obj.objectKey());
-                    String title = humanizeTitle(fileName);
-                    String category = inferCategoryFromKey(obj.objectKey());
-                    String cropCode = inferCropFromKey(obj.objectKey());
-
-                    KnowledgeDocument existing = existingOpt.orElse(null);
-                    indexPdfBytes(
-                            existing, bytes, fileName, title, category, cropCode,
-                            bucket, obj.objectKey(), obj.etag(), null, false
-                    );
-
-                    if (existing != null) {
-                        updated++;
-                    } else {
-                        indexed++;
-                    }
-                } catch (Exception | StackOverflowError ex) {
-                    failed++;
-                    log.warn("Failed to sync MinIO PDF {}: {}", obj.objectKey(), ex.toString());
+                } finally {
+                    pool.shutdown();
                 }
             }
 
-            if (indexed > 0 || updated > 0 || failed > 0) {
+            if (indexed.get() > 0 || updated.get() > 0 || failed.get() > 0) {
                 log.info("MinIO PDF sync complete: scanned={}, indexed={}, updated={}, skipped={}, failed={}",
-                        scanned, indexed, updated, skipped, failed);
+                        scanned, indexed.get(), updated.get(), skipped.get(), failed.get());
             }
             return Map.of(
                     "status", "COMPLETED",
                     "bucket", bucket,
                     "scanned", scanned,
-                    "indexed", indexed,
-                    "updated", updated,
-                    "skipped", skipped,
-                    "failed", failed
+                    "indexed", indexed.get(),
+                    "updated", updated.get(),
+                    "skipped", skipped.get(),
+                    "failed", failed.get()
             );
         } finally {
             minioSyncing.set(false);
@@ -264,7 +308,10 @@ public class KnowledgeIngestionService {
         VectorStore vectorStore = vectorStoreProvider.getIfAvailable();
         if (vectorStore != null) {
             try {
-                vectorStore.add(chunks);
+                for (int i = 0; i < chunks.size(); i += VECTOR_BATCH_SIZE) {
+                    int end = Math.min(i + VECTOR_BATCH_SIZE, chunks.size());
+                    vectorStore.add(chunks.subList(i, end));
+                }
                 entity.setChunkCount(chunks.size());
                 entity.setStatus("INDEXED");
                 log.info("Indexed PDF '{}' (id={}, pages={}, chunks={}) into pgvector via Ollama {}",

@@ -18,6 +18,7 @@ public class AiProperties {
     private String embeddingModel = "nomic-embed-text";
     private int ragTopK = 4;
     private double ragSimilarityThreshold = 0.55;
+    private int syncConcurrency = 4;
 
     public boolean isOpenAiCompatible() {
         return "openai_compatible".equalsIgnoreCase(provider);
