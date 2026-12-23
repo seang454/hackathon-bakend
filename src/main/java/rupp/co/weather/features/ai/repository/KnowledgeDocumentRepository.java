@@ -10,4 +10,5 @@ public interface KnowledgeDocumentRepository extends JpaRepository<KnowledgeDocu
     List<KnowledgeDocument> findAllByOrderByUploadedAtDesc();
     List<KnowledgeDocument> findByStorageBucket(String storageBucket);
     Optional<KnowledgeDocument> findByStorageBucketAndStorageKey(String storageBucket, String storageKey);
+    Optional<KnowledgeDocument> findFirstByTitleIgnoreCase(String title);
 }
