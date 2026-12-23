@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 import rupp.co.weather.features.auth.domain.FavoriteLocation;
 import rupp.co.weather.features.auth.dto.AuthResponseDto;
 import rupp.co.weather.features.auth.dto.FavoriteLocationRequestDto;
+import rupp.co.weather.features.auth.dto.GoogleLoginRequestDto;
 import rupp.co.weather.features.auth.dto.LoginRequestDto;
 import rupp.co.weather.features.auth.dto.RegisterRequestDto;
 import rupp.co.weather.features.auth.dto.TelegramLoginRequestDto;
@@ -76,6 +77,21 @@ public class AuthController {
     ) {
         telegramBotLoginService.handleWebhookUpdate(secretHeader, update);
         return Map.of("ok", true);
+    }
+
+    @PostMapping("/google")
+    @Operation(summary = "Login or register via Google Sign-In ID token & auto-subscribe Email alerts")
+    public AuthResponseDto googleLogin(@Valid @RequestBody GoogleLoginRequestDto request) {
+        return authService.googleLogin(request);
+    }
+
+    @PostMapping("/google/link")
+    @Operation(summary = "Link a verified Gmail via Google Sign-In to the current authenticated account & enable Email alerts")
+    public AuthResponseDto linkGoogleEmail(
+            @AuthenticationPrincipal JwtService.JwtPrincipal principal,
+            @Valid @RequestBody GoogleLoginRequestDto request
+    ) {
+        return authService.linkGoogleEmail(principal.userId(), request);
     }
 
     @GetMapping("/me")

@@ -7,12 +7,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.client.RestClient;
 import rupp.co.weather.common.cleaning.DataCleaner;
 import rupp.co.weather.common.exceptions.ApiException;
 import rupp.co.weather.features.auth.domain.FavoriteLocation;
 import rupp.co.weather.features.auth.domain.User;
 import rupp.co.weather.features.auth.dto.AuthResponseDto;
 import rupp.co.weather.features.auth.dto.FavoriteLocationRequestDto;
+import rupp.co.weather.features.auth.dto.GoogleLoginRequestDto;
 import rupp.co.weather.features.auth.dto.LoginRequestDto;
 import rupp.co.weather.features.auth.dto.RegisterRequestDto;
 import rupp.co.weather.features.auth.dto.TelegramLoginRequestDto;
@@ -24,6 +26,7 @@ import rupp.co.weather.features.notification.client.TelegramBotClient;
 import rupp.co.weather.features.notification.config.TelegramProperties;
 import rupp.co.weather.features.notification.dto.SubscriptionRequestDto;
 import rupp.co.weather.features.notification.service.NotificationService;
+import tools.jackson.databind.JsonNode;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -48,9 +51,13 @@ public class AuthService {
     private final TelegramProperties telegramProperties;
     private final NotificationService notificationService;
     private final TelegramBotClient telegramBotClient;
+    private final RestClient externalRestClient;
 
     @Value("${app.security.auto-promote-first-admin:false}")
     private boolean autoPromoteFirstAdmin;
+
+    @Value("${app.security.google-client-id:}")
+    private String googleClientId;
 
     @Transactional
     public AuthResponseDto register(RegisterRequestDto req) {
@@ -170,6 +177,96 @@ public class AuthService {
         String subject = user.getEmail() != null ? user.getEmail() : ("tg:" + chatId);
         String token = jwtService.generateToken(user.getId(), subject, user.getRole());
         return toAuthResponse(user, token);
+    }
+
+    @Transactional
+    public AuthResponseDto googleLogin(GoogleLoginRequestDto req) {
+        JsonNode info = verifyGoogleIdToken(req.credential());
+        String email = info.path("email").asString("").trim().toLowerCase();
+        String name = info.path("name").asString("").trim();
+        if (name.isBlank()) {
+            name = email.contains("@") ? email.substring(0, email.indexOf('@')) : "Google User";
+        }
+        String lang = (req.preferredLang() != null && req.preferredLang().trim().equalsIgnoreCase("en")) ? "en" : "km";
+
+        User user = userRepository.findByEmailIgnoreCase(email).orElse(null);
+        if (user == null) {
+            String role = (autoPromoteFirstAdmin && userRepository.count() == 0) ? "ROLE_ADMIN" : "ROLE_USER";
+            user = userRepository.save(User.builder()
+                    .email(email)
+                    .fullName(name)
+                    .passwordHash(passwordEncoder.encode("google-" + UUID.randomUUID()))
+                    .role(role)
+                    .preferredLang(lang)
+                    .createdAt(OffsetDateTime.now())
+                    .build());
+        }
+
+        autoSubscribeEmail(user.getId(), email, req.locationCode(), lang);
+        String token = jwtService.generateToken(user.getId(), email, user.getRole());
+        return toAuthResponse(user, token);
+    }
+
+    @Transactional
+    public AuthResponseDto linkGoogleEmail(Long userId, GoogleLoginRequestDto req) {
+        JsonNode info = verifyGoogleIdToken(req.credential());
+        String email = info.path("email").asString("").trim().toLowerCase();
+        String lang = (req.preferredLang() != null && req.preferredLang().trim().equalsIgnoreCase("en")) ? "en" : "km";
+
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.notFound("User not found"));
+
+        if (user.getEmail() == null || user.getEmail().isBlank()) {
+            var existing = userRepository.findByEmailIgnoreCase(email);
+            if (existing.isEmpty() || existing.get().getId().equals(userId)) {
+                user.setEmail(email);
+                user = userRepository.save(user);
+            }
+        }
+        autoSubscribeEmail(user.getId(), email, req.locationCode(), lang);
+        return toAuthResponse(user, null);
+    }
+
+    private JsonNode verifyGoogleIdToken(String idToken) {
+        JsonNode info;
+        try {
+            info = externalRestClient.get()
+                    .uri("https://oauth2.googleapis.com/tokeninfo?id_token={token}", idToken.trim())
+                    .retrieve()
+                    .body(JsonNode.class);
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid or expired Google sign-in token");
+        }
+        if (info == null || info.path("email").asString("").isBlank()) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Google token did not contain an email address");
+        }
+        String verified = info.path("email_verified").asString("");
+        if (!"true".equalsIgnoreCase(verified) && !info.path("email_verified").asBoolean(false)) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Google account email is not verified");
+        }
+        if (googleClientId != null && !googleClientId.isBlank()) {
+            String aud = info.path("aud").asString("");
+            if (!googleClientId.trim().equals(aud)) {
+                throw new ApiException(HttpStatus.UNAUTHORIZED, "Google token audience mismatch");
+            }
+        }
+        return info;
+    }
+
+    private void autoSubscribeEmail(Long userId, String email, String locationCode, String lang) {
+        String loc = DataCleaner.normalizeAdminCode(locationCode);
+        if (loc == null) return;
+        boolean alreadySubscribed = notificationService.listActiveSubscriptions(userId, false).stream()
+                .anyMatch(s -> "EMAIL".equalsIgnoreCase(s.getChannel())
+                        && email.equalsIgnoreCase(s.getTarget())
+                        && loc.equals(s.getLocationCode()));
+        if (!alreadySubscribed) {
+            try {
+                notificationService.subscribe(userId, new SubscriptionRequestDto(loc, "EMAIL", email, lang));
+            } catch (Exception ignored) {
+                // Best-effort auto-subscription
+            }
+        }
     }
 
     @Transactional

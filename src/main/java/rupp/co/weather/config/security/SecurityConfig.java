@@ -47,6 +47,7 @@ public class SecurityConfig {
                                 "/api/v1/alerts/rules",
                                 "/api/v1/alerts/rules/**",
                                 "/api/v1/auth/me",
+                                "/api/v1/auth/google/link",
                                 "/api/v1/auth/favorites/**",
                                 "/api/v1/billing/subscription",
                                 "/api/v1/billing/checkout",
@@ -65,7 +66,7 @@ public class SecurityConfig {
                                 "/api/v1/ai/sources/**",
                                 "/api/v1/auth/telegram/status/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/auth/register",
-                                "/api/v1/auth/login", "/api/v1/auth/telegram",
+                                "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/telegram",
                                 "/api/v1/auth/telegram/start", "/api/v1/auth/telegram/webhook",
                                 "/api/v1/ai/ask", "/api/v1/ai/ask-stream").permitAll()
                         .anyRequest().denyAll()
