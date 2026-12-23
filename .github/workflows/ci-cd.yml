@@ -70,7 +70,7 @@ jobs:
           text = values_path.read_text(encoding="utf-8")
 
           pattern = re.compile(
-              r"(backend:\s*(?:\n(?:  #.*|  [^\n]*))*?\n  image:\n    repository:\s*)([^\n]+)(\n    tag:\s*)([^\n]+)",
+              r"(^backend:\r?\n(?:(?:  [^\n]*|\s*)\r?\n)*?  image:\r?\n    repository:\s*)([^\r\n]+)(\r?\n    tag:\s*)([^\r\n]+)",
               re.MULTILINE,
           )
           updated, count = pattern.subn(
