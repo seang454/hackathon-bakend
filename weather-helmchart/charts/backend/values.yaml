@@ -73,7 +73,7 @@ probes:
     timeoutSeconds: 5
 
 config:
-  corsAllowedOrigins: "https://weather.seang.shop,https://seang.shop,http://localhost:3000"
+  corsAllowedOrigins: "https://weather-forecast.seang.shop,https://weather.seang.shop,https://seang.shop,http://localhost:3000"
   serverForwardHeadersStrategy: "framework"
   trustProxyHeaders: "true"
   springdocEnabled: "false"
