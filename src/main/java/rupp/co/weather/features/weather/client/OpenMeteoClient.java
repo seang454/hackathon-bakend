@@ -38,7 +38,7 @@ public class OpenMeteoClient {
             "temperature_2m_max",
             "temperature_2m_min",
             "precipitation_sum",
-            "precipitation_probability_max",
+            "precipitation_probability_max", "wind_gusts_10m_max",
             "et0_fao_evapotranspiration",
             "uv_index_max",
             "sunrise",

@@ -22,7 +22,7 @@ public class TelegramBotClient {
 
     public boolean sendMessage(String chatId, String text) {
         if (!properties.isEnabled() || properties.getBotToken() == null || properties.getBotToken().isBlank()) {
-            log.info("Telegram disabled or bot token empty — skipping send to chatId={}", chatId);
+            log.info("Telegram disabled or bot token empty — skipping send");
             return false;
         }
         String url = properties.getBaseUrl() + "/bot" + properties.getBotToken() + "/sendMessage";

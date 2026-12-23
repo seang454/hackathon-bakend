@@ -47,6 +47,10 @@ public class NotificationService {
         }
         String lang = (req.language() == null || req.language().isBlank()) ? "km" : req.language().trim().toLowerCase();
 
+        validateTarget(channel, req.target().trim());
+        if (!lang.equals("km") && !lang.equals("en")) {
+            throw ApiException.badRequest("Language must be km or en");
+        }
         return subscriptionRepository.save(NotificationSubscription.builder()
                 .userId(userId)
                 .locationCode(code)
@@ -128,6 +132,7 @@ public class NotificationService {
 
     public NotificationLog sendDirect(String channel, String target, String subject, String message) {
         String normalized = channel.trim().toUpperCase();
+        validateTarget(normalized, target.trim());
         return deliver(null, normalized, target.trim(), subject, message);
     }
 
@@ -144,8 +149,8 @@ public class NotificationService {
             }
         } catch (Exception ex) {
             status = "FAILED";
-            error = sanitizeError(ex.getMessage());
-            log.warn("Failed to deliver {} notification to {}: {}", channel, target, error);
+            error = ex.getClass().getSimpleName();
+            log.warn("Failed to deliver {} notification ({})", channel, error);
         }
 
         return logRepository.save(NotificationLog.builder()
@@ -162,7 +167,7 @@ public class NotificationService {
     private boolean sendEmail(String to, String subject, String body) {
         JavaMailSender sender = mailSenderProvider.getIfAvailable();
         if (!mailProperties.isEnabled() || sender == null) {
-            log.info("Email disabled or mail sender unavailable — skipping send to {}", to);
+            log.info("Email disabled or mail sender unavailable — skipping send");
             return false;
         }
         SimpleMailMessage msg = new SimpleMailMessage();
@@ -174,9 +179,24 @@ public class NotificationService {
         return true;
     }
 
-    private String sanitizeError(String raw) {
-        if (raw == null) return "Unknown delivery error";
-        // Strip Telegram bot token if present in URL inside exception message
-        return raw.replaceAll("bot[^/\\s]+", "bot***");
+    static void validateTarget(String channel, String target) {
+        if (target == null || target.length() > 255 || target.chars().anyMatch(Character::isISOControl)) {
+            throw ApiException.badRequest("Invalid destination");
+        }
+        if ("TELEGRAM".equals(channel)) {
+            if (!target.matches("-?[1-9][0-9]{0,18}")) {
+                throw ApiException.badRequest("Expected a numeric Telegram chat ID");
+            }
+        } else {
+            try {
+                var address = new jakarta.mail.internet.InternetAddress(target, true);
+                if (!target.equals(address.getAddress()) || address.isGroup()) {
+                    throw ApiException.badRequest("Expected one email address");
+                }
+                address.validate();
+            } catch (jakarta.mail.internet.AddressException e) {
+                throw ApiException.badRequest("Invalid email address");
+            }
+        }
     }
 }
