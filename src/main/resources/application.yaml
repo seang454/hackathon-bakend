@@ -102,7 +102,7 @@ app:
     page-size: 200
     sync-on-startup: true
     location-sync-cron: "0 0 3 1 * *"
-    weather-sync-cron: "0 */30 * * * *"
+    weather-sync-cron: "0 */15 * * * *"
     aqi-sync-cron: "0 5 * * * *"
     uv-sync-cron: "0 10 * * * *"
     forecast-sync-cron: "0 15 */2 * * *"
