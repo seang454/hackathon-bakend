@@ -178,7 +178,7 @@ backend:
       memory: 1536Mi
 
   config:
-    corsAllowedOrigins: "https://weather.seang.shop,https://seang.shop,http://localhost:3000"
+    corsAllowedOrigins: "https://weather.seang.shop,https://seang.shop"
     serverForwardHeadersStrategy: "framework"
     trustProxyHeaders: "true"
     springdocEnabled: "false"
