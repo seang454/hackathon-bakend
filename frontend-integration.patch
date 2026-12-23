@@ -1,0 +1,958 @@
+diff --git a/frontend/.env.example b/frontend/.env.example
+index 245f513..4123a46 100644
+--- a/frontend/.env.example
++++ b/frontend/.env.example
+@@ -1 +1 @@
+-NEXT_PUBLIC_API_URL=http://localhost:4000/api/v1
++NEXT_PUBLIC_API_URL=https://backend-weather.seang.shop/api/v1
+diff --git a/frontend/next.config.ts b/frontend/next.config.ts
+index d1be430..970b186 100644
+--- a/frontend/next.config.ts
++++ b/frontend/next.config.ts
+@@ -4,14 +4,6 @@ import path from 'node:path';
+ const nextConfig: NextConfig = {
+   // The repo root has its own package-lock.json (run-both scripts); keep Next scoped to this folder.
+   outputFileTracingRoot: path.join(__dirname),
+-  async rewrites() {
+-    const apiUrl = (process.env.WFC_AUTH_API_URL ?? process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
+-    return [
+-      { source: '/auth-api/session', destination: `${apiUrl}/auth/session` },
+-      { source: '/auth-api/telegram', destination: `${apiUrl}/auth/telegram` },
+-      { source: '/auth-api/logout', destination: `${apiUrl}/auth/logout` },
+-    ];
+-  },
+ };
+ 
+ export default nextConfig;
+diff --git a/frontend/src/app/(v2)/sign-in/page.tsx b/frontend/src/app/(v2)/sign-in/page.tsx
+index 5e68e71..efaef8b 100644
+--- a/frontend/src/app/(v2)/sign-in/page.tsx
++++ b/frontend/src/app/(v2)/sign-in/page.tsx
+@@ -1,124 +1,96 @@
+ 'use client';
+ 
+ import Link from 'next/link';
+-import { useEffect, useRef, useState } from 'react';
++import { useState, type FormEvent } from 'react';
+ import { useLanguage } from '@/providers/LanguageProvider';
++import { useAppState, type Session } from '@/providers/AppStateProvider';
++import { env } from '@/config/env';
++import { useResource } from '@/hooks/useResource';
++import { useCommune } from '@/hooks/useWeatherData';
+ 
+-type Session = { bot: string | null; user: { id: string; name: string } | null };
++type Favorite = {id:number; locationCode:string; label:string};
++type Subscription = {id:number; userId:number; channel:string; locationCode:string; target:string};
+ 
+-declare global {
+-  interface Window {
+-    wfcTelegramLogin?: (payload: unknown) => void;
++export default function Account() {
++  const {lang,t}=useLanguage();
++  const {session,setSession,communeCode,setCommuneCode}=useAppState();
++  const place=useCommune(communeCode);
++  const [register,setRegister]=useState(false);
++  const [busy,setBusy]=useState(false);
++  const [error,setError]=useState(false);
++  const language=lang==='kh'?'km':'en';
++  const field='w-full min-h-12 rounded-xl bg-well px-4';
++  const button='min-h-11 rounded-xl bg-accent px-4 text-on-accent disabled:opacity-50';
++  async function request<T>(path:string,body?:object,remove=false):Promise<T>{
++    const headers=new Headers();
++    if(session) headers.set('Authorization','Bearer '+session.token);
++    if(body) headers.set('Content-Type','application/json');
++    const res=await fetch(env.apiUrl+path,{method:remove?'DELETE':body?'POST':'GET',
++      headers,body:body?JSON.stringify(body):undefined,cache:'no-store',signal:AbortSignal.timeout(15000)});
++    if(res.status===401 && session) setSession(null);
++    if(!res.ok) throw Error();
++    return remove?undefined as T:res.json();
+   }
+-}
+-
+-export default function SignInPage() {
+-  const { t } = useLanguage();
+-  const [session, setSession] = useState<Session>();
+-  const [error, setError] = useState(false);
+-  const [busy, setBusy] = useState(false);
+-  const [attempt, setAttempt] = useState(0);
+-
+-  useEffect(() => {
+-    const abort = new AbortController();
+-    fetch('/auth-api/session', { cache: 'no-store', signal: abort.signal })
+-      .then((response) => {
+-        if (!response.ok) throw new Error('Could not load the sign-in status.');
+-        return response.json() as Promise<Session>;
+-      })
+-      .then((data) => { if (!abort.signal.aborted) setSession(data); })
+-      .catch(() => { if (!abort.signal.aborted) setError(true); });
+-    return () => abort.abort();
+-  }, [attempt]);
+-
+-  async function updateSession(action: 'telegram' | 'logout', payload?: unknown) {
++  const favorites=useResource(session?'favorites:'+session.userId:null,()=>request<Favorite[]>('/auth/favorites'));
++  const subs=useResource(session?'subscriptions:'+session.userId:null,()=>request<Subscription[]>('/notifications/subscriptions'));
++  async function run(action:()=>Promise<void>){
+     setBusy(true);
+     setError(false);
+-    try {
+-      const response = await fetch(`/auth-api/${action}`, {
+-        method: 'POST',
+-        ...(action === 'telegram' && {
+-          headers: { 'Content-Type': 'application/json' },
+-          body: JSON.stringify(payload),
+-        }),
+-        signal: AbortSignal.timeout(10_000),
+-      });
+-      if (!response.ok) throw new Error('Could not update the sign-in session.');
+-      setSession(await response.json() as Session);
+-    } catch {
+-      setError(true);
+-    } finally {
+-      setBusy(false);
+-    }
++    try { await action(); } catch { setError(true); } finally { setBusy(false); }
+   }
+-
+-  const buttonClass = 'v2-press min-h-11 rounded-xl bg-accent px-4 py-2 font-semibold text-on-accent disabled:opacity-60';
+-  return (
+-    <section className="mx-auto mt-6 max-w-md rounded-[24px] bg-surface p-6 shadow-[var(--c-shadow)] sm:p-8">
+-      <h1 className="text-2xl font-semibold">{session?.user ? t.L('Your account', 'គណនីរបស់អ្នក') : t.L('Sign in', 'ចូលគណនី')}</h1>
+-      <div className="mt-5 space-y-4">
+-        {error && (
+-          <div role="alert" className="space-y-2">
+-            <p>{t.L('Could not complete sign-in. Please try again.', 'មិនអាចចូលគណនីបានទេ។ សូមព្យាយាមម្ដងទៀត។')}</p>
+-            <button type="button" className="min-h-11 text-accent underline" onClick={() => {
+-              setError(false);
+-              setAttempt((value) => value + 1);
+-            }}>{t.L('Try again', 'ព្យាយាមម្ដងទៀត')}</button>
+-          </div>
+-        )}
+-        {session?.user ? (
+-          <>
+-            <p className="break-words">{t.L('Signed in as', 'បានចូលគណនីជា')} {session.user.name}</p>
+-            <button type="button" className={buttonClass} disabled={busy} onClick={() => void updateSession('logout')}>
+-              {t.L('Sign out', 'ចាកចេញពីគណនី')}
+-            </button>
+-          </>
+-        ) : session?.bot ? (
+-          <>
+-            <p className="text-fg2">{t.L('Enter your phone number in Telegram’s popup to confirm your sign-in.', 'បញ្ចូលលេខទូរសព្ទក្នុងផ្ទាំង Telegram ដើម្បីបញ្ជាក់ការចូលគណនី។')}</p>
+-            <TelegramWidget key={attempt} bot={session.bot} onLogin={(payload) => void updateSession('telegram', payload)} onError={() => setError(true)} />
+-          </>
+-        ) : session ? (
+-          <p className="text-fg2">{t.L('Telegram sign-in is unavailable right now.', 'មិនអាចចូលគណនីតាម Telegram បាននៅពេលនេះទេ។')}</p>
+-        ) : !error && (
+-          <p role="status">{t.L('Loading sign-in…', 'កំពុងផ្ទុកការចូលគណនី…')}</p>
+-        )}
+-        {busy && <p role="status">{t.L('Please wait…', 'សូមរង់ចាំ…')}</p>}
+-        <Link className="inline-flex min-h-11 items-center text-accent underline" href="/">
+-          {t.L('Back to weather', 'ត្រឡប់ទៅអាកាសធាតុ')}
+-        </Link>
+-      </div>
+-    </section>
+-  );
+-}
+-
+-function TelegramWidget({ bot, onLogin, onError }: {
+-  bot: string;
+-  onLogin: (payload: unknown) => void;
+-  onError: () => void;
+-}) {
+-  const container = useRef<HTMLDivElement>(null);
+-  const callbacks = useRef({ onLogin, onError });
+-  useEffect(() => { callbacks.current = { onLogin, onError }; }, [onLogin, onError]);
+-
+-  useEffect(() => {
+-    const element = container.current;
+-    if (!element) return;
+-    window.wfcTelegramLogin = (payload) => callbacks.current.onLogin(payload);
+-    const script = document.createElement('script');
+-    script.src = 'https://telegram.org/js/telegram-widget.js?22';
+-    script.async = true;
+-    script.dataset.telegramLogin = bot;
+-    script.dataset.size = 'large';
+-    script.dataset.userpic = 'false';
+-    script.dataset.onauth = 'wfcTelegramLogin(user)';
+-    script.onerror = () => callbacks.current.onError();
+-    element.append(script);
+-    return () => {
+-      element.replaceChildren();
+-      delete window.wfcTelegramLogin;
+-    };
+-  }, [bot]);
+-
+-  return <div className="min-h-11" ref={container} />;
++  function login(e:FormEvent<HTMLFormElement>){
++    e.preventDefault();
++    const data=new FormData(e.currentTarget);
++    const identifier=String(data.get('identifier')).trim();
++    const password=data.get('password');
++    void run(async()=>{
++      const account=await request<Session>(register?'/auth/register':'/auth/login',register?
++        {[identifier.includes('@')?'email':'phone']:identifier,password,fullName:data.get('name'),preferredLang:language}:
++        {identifier,password});
++      if(!account.token) throw Error();
++      setSession(account);
++    });
++  }
++  function subscribe(e:FormEvent<HTMLFormElement>){
++    e.preventDefault();
++    const data=new FormData(e.currentTarget);
++    void run(async()=>{
++      await request('/notifications/subscribe',{locationCode:communeCode,language,channel:data.get('channel'),target:data.get('target')});
++      subs.retry();
++    });
++  }
++  return <main className="mx-auto max-w-md space-y-5 rounded-3xl bg-surface p-6 text-fg">
++    <Link href="/" className="text-accent">← {t.L('Home','ទំព័រដើម')}</Link>
++    <h1 className="text-2xl font-semibold">{session?.fullName??(register?t.L('Register','ចុះឈ្មោះ'):t.L('Sign in','ចូលគណនី'))}</h1>
++    {error && <p role="alert">{t.L('Request failed. Check your details and try again.','សូមពិនិត្យព័ត៌មាន រួចសាកម្ដងទៀត។')}</p>}
++    {!session?<form onSubmit={login} className="grid gap-4">
++      {register&&<input className={field} name="name" autoComplete="name" placeholder={t.L('Full name','ឈ្មោះពេញ')} required/>}
++      <input className={field} name="identifier" autoComplete="username" placeholder={t.L('Email or phone','អ៊ីមែល ឬលេខទូរស័ព្ទ')} required/>
++      <input className={field} name="password" type="password" minLength={register?6:1} autoComplete={register?'new-password':'current-password'} placeholder={t.L('Password','ពាក្យសម្ងាត់')} required/>
++      <button className={button} disabled={busy}>{register?t.L('Register','ចុះឈ្មោះ'):t.L('Sign in','ចូលគណនី')}</button>
++      <button type="button" disabled={busy} onClick={()=>setRegister(!register)}>{register?t.L('Already registered? Sign in','ចូលគណនី'):t.L('Create account','បង្កើតគណនី')}</button>
++    </form>:<>
++      <button disabled={busy} onClick={()=>{setSession(null);setError(false)}}>{t.L('Sign out','ចាកចេញ')}</button>
++      <h2 className="font-semibold">{place.fresh&&place.data?t.pick(place.data.data):communeCode}</h2>
++      <button className={button} disabled={busy||!place.fresh} onClick={()=>run(async()=>{
++        await request('/auth/favorites',{locationCode:communeCode,label:t.pick(place.data!.data)});
++        favorites.retry();
++      })}>{t.L('Save this commune','រក្សាទុកឃុំនេះ')}</button>
++      {favorites.fresh&&favorites.data?.map(f=><div key={f.id} className="flex justify-between">
++        <button onClick={()=>setCommuneCode(f.locationCode)}>{f.label}</button>
++        <button disabled={busy} onClick={()=>run(async()=>{await request('/auth/favorites/'+f.id,undefined,true);favorites.retry()})}>{t.L('Remove','ដកចេញ')}</button>
++      </div>)}
++      <form onSubmit={subscribe} className="grid gap-3">
++        <h2>{t.L('Alerts for this commune','ការព្រមានសម្រាប់ឃុំនេះ')}</h2>
++        <select name="channel" className={field}><option value="EMAIL">Email</option><option value="TELEGRAM">Telegram</option></select>
++        <input className={field} required maxLength={255} name="target" placeholder={t.L('Your email or Telegram chat ID','អ៊ីមែល ឬ Telegram chat ID របស់អ្នក')}/>
++        <button className={button} disabled={busy||!place.fresh}>{t.L('Subscribe','ជាវ')}</button>
++      </form>
++      {subs.fresh&&subs.data?.filter(s=>s.userId===session.userId).map(s=><div key={s.id} className="flex justify-between">
++        <span>{s.channel} · {s.locationCode}</span>
++        <button disabled={busy} onClick={()=>run(async()=>{await request('/notifications/subscriptions/'+s.id,undefined,true);subs.retry()})}>{t.L('Unsubscribe','ឈប់ជាវ')}</button>
++      </div>)}
++      {(favorites.error||subs.error)&&<p role="alert">{t.L('Account data unavailable','មិនអាចទាញទិន្នន័យគណនីបានទេ')}</p>}
++    </>}
++  </main>;
+ }
+diff --git a/frontend/src/app/layout.tsx b/frontend/src/app/layout.tsx
+index 812eb29..78da5dc 100644
+--- a/frontend/src/app/layout.tsx
++++ b/frontend/src/app/layout.tsx
+@@ -3,7 +3,7 @@ import localFont from 'next/font/local';
+ import { AppStateProvider } from '@/providers/AppStateProvider';
+ import { DisplayProvider } from '@/providers/DisplayProvider';
+ import { LanguageProvider } from '@/providers/LanguageProvider';
+-import { displayBootScript, earlyDataScript } from '@/providers/displayBoot';
++import { displayBootScript } from '@/providers/displayBoot';
+ import './globals.css';
+ 
+ // Kantumruy Pro (OFL) lives in src/fonts. Nothing is fetched from Google, at build time or in the browser.
+@@ -27,7 +27,7 @@ const latin = localFont({
+ 
+ export const metadata: Metadata = {
+   title: 'Weather Forecast Cambodia · ព្យាករណ៍អាកាសធាតុកម្ពុជា',
+-  description: 'Commune-level weather warnings and advice for Cambodia (prototype with sample data).',
++  description: 'Commune-level weather warnings and advice for Cambodia.',
+ };
+ 
+ export const viewport: Viewport = { width: 'device-width', initialScale: 1, viewportFit: 'cover' };
+@@ -38,7 +38,6 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
+     <html lang="km" className={`${khmer.variable} ${latin.variable}`} data-scroll-behavior="smooth" suppressHydrationWarning>
+       <head>
+         <script dangerouslySetInnerHTML={{ __html: displayBootScript }} />
+-        <script dangerouslySetInnerHTML={{ __html: earlyDataScript }} />
+       </head>
+       <body className="font-sans antialiased">
+         <DisplayProvider>
+diff --git a/frontend/src/components/layout/Footer/Footer.tsx b/frontend/src/components/layout/Footer/Footer.tsx
+index 411f492..3c00dc8 100644
+--- a/frontend/src/components/layout/Footer/Footer.tsx
++++ b/frontend/src/components/layout/Footer/Footer.tsx
+@@ -14,8 +14,8 @@ export function Footer() {
+           <p className="text-base font-semibold text-white">{t.L('Weather Forecast Cambodia', 'ព្យាករណ៍អាកាសធាតុកម្ពុជា')}</p>
+           <p className="mt-2 leading-relaxed">
+             {t.L(
+-              'A hackathon prototype. Forecasts and warnings use sample data, province readings are a saved DataEF snapshot, and no alert is ever sent.',
+-              'នេះជាគំរូសម្រាប់ Hackathon។ ការព្យាករណ៍ និងការព្រមានប្រើទិន្នន័យគំរូ លេខវាស់តាមខេត្តជាទិន្នន័យ DataEF ដែលបានរក្សាទុក ហើយមិនមានការព្រមានណាមួយត្រូវបានផ្ញើចេញទេ។',
++              'DataEF observations and Open-Meteo forecasts. Advisory thresholds are experimental.',
++              'ទិន្នន័យ DataEF និងការព្យាករណ៍ Open-Meteo។ កម្រិតព្រមានសាកល្បង។',
+             )}
+           </p>
+           <p className="mt-3 text-xs text-sky-200/70">Open Data × AI Venture Hackathon 1.0 · RUPP</p>
+diff --git a/frontend/src/config/env.ts b/frontend/src/config/env.ts
+index 3ec166b..d06cde4 100644
+--- a/frontend/src/config/env.ts
++++ b/frontend/src/config/env.ts
+@@ -1,6 +1,6 @@
+ /** Runtime settings. NEXT_PUBLIC_* values are inlined at build time. */
+ export const env = {
+-  apiUrl: (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, ''),
+-  requestTimeoutMs: 6000,
++  apiUrl: (process.env.NEXT_PUBLIC_API_URL ?? 'https://backend-weather.seang.shop/api/v1').replace(/\/$/, ''),
++  requestTimeoutMs: 15000,
+   defaultCommune: '171002', // Svay Dankum, Siem Reap
+ } as const;
+diff --git a/frontend/src/features/about-page/components/ReadingAge/ReadingAge.tsx b/frontend/src/features/about-page/components/ReadingAge/ReadingAge.tsx
+index 43fc911..a48921c 100644
+--- a/frontend/src/features/about-page/components/ReadingAge/ReadingAge.tsx
++++ b/frontend/src/features/about-page/components/ReadingAge/ReadingAge.tsx
+@@ -25,7 +25,7 @@ export function ReadingAge() {
+             {first === last
+               ? t.L(`Saved ${t.dateTime(last)}.`, `រក្សាទុក ${t.dateTime(last)}។`)
+               : t.L(`Measured from ${t.dateTime(first)} to ${last.slice(11, 16)}.`, `វាស់ពី ${t.dateTime(first)} ដល់ ${t.digits(last.slice(11, 16))}។`)}{' '}
+-            {t.L('They are a saved copy and do not update, so they are not live.', 'នេះជាច្បាប់ចម្លងដែលបានរក្សាទុក ហើយមិនធ្វើបច្ចុប្បន្នភាពទេ ដូច្នេះមិនមែនជាទិន្នន័យផ្ទាល់។')}
++            {t.L('These are periodically refreshed DataEF snapshots.', 'ទិន្នន័យ DataEF ត្រូវបានធ្វើបច្ចុប្បន្នភាពតាមកាលកំណត់។')}
+           </p>
+           <dl className="mt-3 grid grid-cols-2 gap-x-5 border-t border-hair pt-3">
+             <div>
+diff --git a/frontend/src/features/about-page/components/WhatIsReal/WhatIsReal.tsx b/frontend/src/features/about-page/components/WhatIsReal/WhatIsReal.tsx
+index a2727d2..44645a5 100644
+--- a/frontend/src/features/about-page/components/WhatIsReal/WhatIsReal.tsx
++++ b/frontend/src/features/about-page/components/WhatIsReal/WhatIsReal.tsx
+@@ -7,8 +7,8 @@ export function WhatIsReal() {
+   const { t } = useLanguage();
+   const rows: [string, string, string][] = [
+     [t.L('Place names and borders', 'ឈ្មោះទីកន្លែង និងព្រំដែន'), t.L('Real', 'ពិត'), t.L('Official 2025 lists and mapped borders', 'បញ្ជីផ្លូវការឆ្នាំ ២០២៥ និងព្រំដែនលើផែនទី')],
+-    [t.L('Last readings', 'លេខវាស់ចុងក្រោយ'), t.L('Real, but saved', 'ពិត តែបានរក្សាទុក'), t.L('One copy from DataEF, not live', 'ច្បាប់ចម្លងមួយពី DataEF មិនមែនផ្ទាល់')],
+-    [t.L('3-day forecast and warnings', 'ការព្យាករណ៍ ៣ ថ្ងៃ និងការព្រមាន'), t.L('Sample', 'គំរូ'), t.L('Made-up numbers that show how the site works', 'លេខប្រឌិតសម្រាប់បង្ហាញរបៀបដំណើរការ')],
++    [t.L('Last readings', 'លេខវាស់ចុងក្រោយ'), t.L('Real, but saved', 'ពិត តែបានរក្សាទុក'), t.L('Periodic DataEF snapshots', 'ទិន្នន័យពី DataEF តាមកាលកំណត់')],
++    [t.L('3-day forecast and warnings', 'ការព្យាករណ៍ ៣ ថ្ងៃ និងការព្រមាន'), t.L('Model', 'ម៉ូដែល'), t.L('Open-Meteo with experimental local thresholds', 'Open-Meteo និងកម្រិតព្រមានសាកល្បង')],
+     [t.L('Storm and heat drills', 'សមយុទ្ធព្យុះ និងកម្ដៅ'), t.L('Practice', 'ហាត់សម'), t.L('Always marked “Drill, not real”', 'មានសញ្ញា “សមយុទ្ធ មិនមែនពិត” ជានិច្ច')],
+     [t.L('Telegram and CAP messages', 'សារ Telegram និង CAP'), t.L('Preview', 'មើលជាមុន'), t.L('Nothing is sent to anyone', 'មិនផ្ញើទៅអ្នកណាទេ')],
+   ];
+diff --git a/frontend/src/features/advice-page/components/QuestionBox/QuestionBox.tsx b/frontend/src/features/advice-page/components/QuestionBox/QuestionBox.tsx
+index 89cd941..228b1aa 100644
+--- a/frontend/src/features/advice-page/components/QuestionBox/QuestionBox.tsx
++++ b/frontend/src/features/advice-page/components/QuestionBox/QuestionBox.tsx
+@@ -1,5 +1,6 @@
+ 'use client';
+-import { useState, type FormEvent } from 'react';
++import { env } from '@/config/env';
++import { useEffect, useState, type FormEvent } from 'react';
+ import { useLanguage } from '@/providers/LanguageProvider';
+ import { useWeather } from '@/providers/WeatherProvider';
+ import { adviceAlert, adviceFor, AUDIENCES } from '@/lib/domain/advice';
+@@ -9,13 +10,35 @@ import { dayInQuestion } from '@/lib/domain/question';
+ import { LevelLabel } from '@/components/ui/LevelLabel';
+ import { SolidCard } from '@/components/ui/SolidCard';
+ 
+-/** No AI is connected. A question gets the numbers for the day it names, plus the matching advice. */
++
+ export function QuestionBox() {
++  const {communeCode,session,drill}=useWeather();
++  return <QuestionForm key={[communeCode,session?.userId,drill].join('-')}/>;
++}
++
++function QuestionForm() {
+   const { t } = useLanguage();
+-  const { status, days, audience, drill } = useWeather();
++  const { status, days, audience, drill, communeCode, session } = useWeather();
+   const [text, setText] = useState('');
+   const [asked, setAsked] = useState<string | null>(null);
+ 
++  const [reply,setReply]=useState<{key:string;answer:string|null}>();
++  const key=JSON.stringify([communeCode,asked,drill,session?.userId]);
++  useEffect(()=>{
++    if(!asked || drill) return;
++    const controller=new AbortController();
++    const body=new FormData();
++    body.set('code',communeCode);
++    body.set('question',asked);
++    fetch(env.apiUrl+'/ai/ask',{method:'POST',body,headers:session?{Authorization:'Bearer '+session.token}:{},signal:AbortSignal.any([controller.signal,AbortSignal.timeout(60000)])})
++      .then(async res=>{
++        if(!res.ok) throw Error();
++        const data=await res.json();
++        if(!controller.signal.aborted) setReply({key,answer:typeof data.answer==='string'?data.answer:null});
++      }).catch(()=>{if(!controller.signal.aborted) setReply({key,answer:null})});
++    return ()=>controller.abort();
++  },[asked,communeCode,drill,key,session]);
++
+   const submit = (e: FormEvent) => {
+     e.preventDefault();
+     if (text.trim()) setAsked(text.trim());
+@@ -50,12 +73,13 @@ export function QuestionBox() {
+         {asked && (
+           <div className="mt-3 rounded-2xl bg-well p-4">
+             <p className="text-[15px] font-semibold leading-relaxed">{asked}</p>
+-            <p className="mt-1 text-[14px] leading-relaxed text-fg2">{t.L('No AI is connected yet, so this is not a direct answer. Here is what we have:', 'មិនទាន់មាន AI ភ្ជាប់ទេ ដូច្នេះនេះមិនមែនជាចម្លើយផ្ទាល់។ នេះជាអ្វីដែលយើងមាន៖')}</p>
++            {!drill && <p className="mt-2 whitespace-pre-wrap">{reply?.key!==key ? t.L('Asking the advisor…','កំពុងសួរ…') :
++              reply.answer ? 'AI · '+reply.answer : t.L('Advisor unavailable.','មិនអាចប្រើ AI បានទេ។')}</p>}
+             {dayIndex !== null && (isCompleteDay(day) ? (
+               <div className="mt-2.5 text-[15px] leading-relaxed">
+                 <p className="flex flex-wrap items-center gap-x-3 font-medium">{t.dayHeading(dayIndex, day.date)}{t.L(': ', '៖ ')}{t.pick(dayCondition(day).label)} <LevelLabel level={forecastLevel(days, dayIndex)} /></p>
+                 <p>{t.L(`Rain ${t.num(day.rainMm, 1)} mm, chance ${day.rainChance}%, high ${t.num(day.maxTempC)}°C, gusts ${day.maxGustKmh} km/h.`, `ភ្លៀង ${t.num(day.rainMm, 1)} ម.ម ឱកាស ${t.digits(day.rainChance)}% ក្ដៅបំផុត ${t.num(day.maxTempC)}°C ខ្យល់កន្ត្រាក់ ${t.digits(day.maxGustKmh)} គ.ម/ម៉ោង។`)}</p>
+-                <p className="text-[13px] text-fg2">{drill ? t.L('Drill numbers, not real', 'លេខសមយុទ្ធ មិនមែនពិត') : t.L('Sample forecast, not real', 'ការព្យាករណ៍គំរូ មិនមែនពិត')}</p>
++                <p className="text-[13px] text-fg2">{drill ? t.L('Drill numbers, not real', 'លេខសមយុទ្ធ មិនមែនពិត') : t.L('Open-Meteo forecast', 'ការព្យាករណ៍ Open-Meteo')}</p>
+               </div>
+             ) : (
+               <p className="mt-2.5 text-[15px] font-medium">{t.L('The forecast for that day is missing.', 'គ្មានទិន្នន័យព្យាករណ៍សម្រាប់ថ្ងៃនោះទេ។')}</p>
+diff --git a/frontend/src/features/advice-page/components/WarningStrip/WarningStrip.tsx b/frontend/src/features/advice-page/components/WarningStrip/WarningStrip.tsx
+index 97af063..d965fcb 100644
+--- a/frontend/src/features/advice-page/components/WarningStrip/WarningStrip.tsx
++++ b/frontend/src/features/advice-page/components/WarningStrip/WarningStrip.tsx
+@@ -39,7 +39,7 @@ export function WarningStrip() {
+         <p className="text-[15px] leading-relaxed">{line}</p>
+         {status.kind === 'warning' && status.incomplete && <p className="text-[14px] font-semibold">{t.L('Some data is missing, so there may be other warnings.', 'ទិន្នន័យខ្លះបាត់ ដូច្នេះអាចមានការព្រមានផ្សេងទៀត។')}</p>}
+         {(alert || status.kind === 'clear') && (
+-          <p className="text-[13px] text-fg2">{drill ? t.L('Drill, not a real warning', 'សមយុទ្ធ មិនមែនការព្រមានពិត') : t.L('Sample data, not a real warning', 'ទិន្នន័យគំរូ មិនមែនការព្រមានពិត')}</p>
++          <p className="text-[13px] text-fg2">{drill ? t.L('Drill, not a real warning', 'សមយុទ្ធ មិនមែនការព្រមានពិត') : t.L('Experimental advisory, not an official warning', 'ការណែនាំសាកល្បង មិនមែនការព្រមានផ្លូវការ')}</p>
+         )}
+       </div>
+       <Link href="/" aria-label={t.L('See the warning on Home', 'មើលការព្រមាននៅទំព័រដើម')} className="v2-press grid size-11 shrink-0 place-items-center rounded-2xl hover:bg-fg/8">
+diff --git a/frontend/src/features/dashboard/components/Dashboard/Dashboard.tsx b/frontend/src/features/dashboard/components/Dashboard/Dashboard.tsx
+index e33ef11..9bee507 100644
+--- a/frontend/src/features/dashboard/components/Dashboard/Dashboard.tsx
++++ b/frontend/src/features/dashboard/components/Dashboard/Dashboard.tsx
+@@ -35,7 +35,7 @@ export function Dashboard() {
+         status={
+           <span className="hidden items-center gap-1.5 rounded-full bg-white/10 px-2.5 py-1 text-xs text-sky-200 lg:inline-flex">
+             <span className="size-1.5 rounded-full bg-lv-yellow" aria-hidden="true" />
+-            {t.L('Prototype · sample data', 'គំរូ · ទិន្នន័យគំរូ')}
++            {t.L('Experimental advisories', 'ការណែនាំសាកល្បង')}
+           </span>
+         }
+       />
+diff --git a/frontend/src/features/forecast/components/Hero/Hero.tsx b/frontend/src/features/forecast/components/Hero/Hero.tsx
+index c123e79..9b9754d 100644
+--- a/frontend/src/features/forecast/components/Hero/Hero.tsx
++++ b/frontend/src/features/forecast/components/Hero/Hero.tsx
+@@ -21,7 +21,7 @@ interface Props {
+   drill: boolean;
+ }
+ 
+-/** Navy hero: place, current temperature (snapshot), top warning and the 3-day sample forecast. */
++/** Navy hero: place, current temperature (snapshot), top warning and the 3-day model forecast. */
+ export function Hero({ commune, reading, readingsAsOf, forecast, top, level, drill }: Props) {
+   const { t } = useLanguage();
+   const reduce = useReducedMotion();
+diff --git a/frontend/src/features/home/components/ForecastList/ForecastList.tsx b/frontend/src/features/home/components/ForecastList/ForecastList.tsx
+index 6e540d3..1bd8f78 100644
+--- a/frontend/src/features/home/components/ForecastList/ForecastList.tsx
++++ b/frontend/src/features/home/components/ForecastList/ForecastList.tsx
+@@ -16,7 +16,7 @@ export function ForecastList({ home }: { home: WeatherState }) {
+   const { t } = useLanguage();
+   const { days, drill, forecastLoading, forecast } = home;
+   return (
+-    <SolidCard title={t.L('Next 3 days', '៣ ថ្ងៃខាងមុខ')} note={drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ') : t.L('Sample forecast', 'ការព្យាករណ៍គំរូ')}>
++    <SolidCard title={t.L('Next 3 days', '៣ ថ្ងៃខាងមុខ')} note={drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ') : t.L('Model forecast', 'ការព្យាករណ៍តាមម៉ូដែល')}>
+       {days?.length ? (
+         <ul className="-mb-1.5 divide-y divide-hair">
+           {[0, 1, 2].map((i) => <Day key={i} day={days[i]} index={i} />)}
+diff --git a/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx b/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx
+index e608af8..339383e 100644
+--- a/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx
++++ b/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx
+@@ -47,7 +47,7 @@ export function PlaceHeader({ home, onChangePlace }: { home: WeatherState; onCha
+               </span>
+             </p>
+             <p className="text-[14px] font-semibold leading-[1.8]">
+-              {drill ? t.L('Drill numbers, not real', 'លេខសមយុទ្ធ មិនមែនពិត') : t.L('Sample forecast', 'ការព្យាករណ៍គំរូ')}
++              {drill ? t.L('Drill numbers, not real', 'លេខសមយុទ្ធ មិនមែនពិត') : t.L('Model forecast', 'ការព្យាករណ៍តាមម៉ូដែល')}
+             </p>
+           </motion.div>
+         ) : (
+diff --git a/frontend/src/features/home/components/WarningCard/WarningCard.tsx b/frontend/src/features/home/components/WarningCard/WarningCard.tsx
+index e71db8e..c716e60 100644
+--- a/frontend/src/features/home/components/WarningCard/WarningCard.tsx
++++ b/frontend/src/features/home/components/WarningCard/WarningCard.tsx
+@@ -19,7 +19,7 @@ export function WarningCard({ home }: { home: WeatherState }) {
+   const { t } = useLanguage();
+   const [open, setOpen] = useState(false);
+   const { status, days = [], reading, drill } = home;
+-  const note = drill ? t.L('Drill, not a real warning', 'សមយុទ្ធ មិនមែនការព្រមានពិត') : t.L('Sample data, not a real warning', 'ទិន្នន័យគំរូ មិនមែនការព្រមានពិត');
++  const note = drill ? t.L('Drill, not a real warning', 'សមយុទ្ធ មិនមែនការព្រមានពិត') : t.L('Experimental advisory, not an official warning', 'ការណែនាំសាកល្បង មិនមែនការព្រមានផ្លូវការ');
+ 
+   if (status.kind === 'loading') {
+     return (
+diff --git a/frontend/src/features/map-page/components/MapPage/MapPage.tsx b/frontend/src/features/map-page/components/MapPage/MapPage.tsx
+index 442c5de..c7b5336 100644
+--- a/frontend/src/features/map-page/components/MapPage/MapPage.tsx
++++ b/frontend/src/features/map-page/components/MapPage/MapPage.tsx
+@@ -93,7 +93,7 @@ export function MapPage() {
+       ? `${t.L('Last readings', 'លេខវាស់ចុងក្រោយ')}, ${reading && now !== null ? ageText(reading.updated, now, t) : t.L('age unknown', 'មិនដឹងអាយុ')}`
+       : drill
+         ? t.L('Drill numbers, not real', 'លេខសមយុទ្ធ មិនមែនពិត')
+-        : t.L('Sample forecast, not real', 'ការព្យាករណ៍គំរូ មិនមែនពិត');
++        : t.L('Open-Meteo forecast', 'ការព្យាករណ៍ Open-Meteo');
+ 
+   return (
+     <>
+@@ -183,7 +183,7 @@ export function MapPage() {
+               <LevelLegend
+                 shapes={!inCountry}
+                 counts={loading && source === 'forecast' ? null : countLevels(areas.map((a) => a.level))}
+-                of={inCountry ? t.L('Number of provinces. Each shows its most serious commune.', 'ចំនួនខេត្ត។ ពណ៌បង្ហាញឃុំដែលធ្ងន់ធ្ងរបំផុត។') : t.L(`Number of communes in ${provinceShape?.en ?? ''}`, `ចំនួនឃុំ សង្កាត់ក្នុងខេត្ត${provinceShape?.kh ?? ''}`)}
++                of={inCountry ? t.L('Number of provinces. Each uses a provincial forecast point.', 'ចំនួនខេត្ត។ ទិន្នន័យតាមខេត្ត។') : t.L(`Number of communes in ${provinceShape?.en ?? ''}`, `ចំនួនឃុំ សង្កាត់ក្នុងខេត្ត${provinceShape?.kh ?? ''}`)}
+               />
+             </div>
+           </SolidCard>
+diff --git a/frontend/src/features/places/components/PlaceSheet/PlaceSheet.tsx b/frontend/src/features/places/components/PlaceSheet/PlaceSheet.tsx
+index 7048929..ea4d7fc 100644
+--- a/frontend/src/features/places/components/PlaceSheet/PlaceSheet.tsx
++++ b/frontend/src/features/places/components/PlaceSheet/PlaceSheet.tsx
+@@ -3,6 +3,7 @@ import { useId, useState, type KeyboardEvent } from 'react';
+ import { useLanguage } from '@/providers/LanguageProvider';
+ import { useAppState } from '@/providers/AppStateProvider';
+ import { useCommune, useCommuneSearch, useCommunesOf, useDistricts, useProvinces } from '@/hooks/useWeatherData';
++import { getJson } from '@/lib/api/client';
+ import { repository } from '@/lib/api/repository';
+ import { Sheet } from '@/components/ui/Sheet';
+ import { SearchSelect, type SearchOption } from '@/components/ui/SearchSelect';
+@@ -46,6 +47,22 @@ function PlacePicker({ onDone }: { onDone: () => void }) {
+     setCommuneCode(code);
+     onDone();
+   };
++  const locate = async () => {
++    setBusy(true);
++    setFailed(false);
++    try {
++      const {coords} = await new Promise<GeolocationPosition>((resolve,reject)=>
++        navigator.geolocation.getCurrentPosition(resolve,reject,{timeout:10000}));
++      const {communeCode:code}=await getJson<{communeCode:string}>(
++        '/locations/nearest?lat='+coords.latitude+'&lng='+coords.longitude);
++      const place=await repository.commune(code);
++      if(window.confirm(t.L('Use nearest commune? ', 'ប្រើឃុំដែលនៅជិតបំផុត? ')+t.pick(place.data))) choose(code);
++    } catch {
++      setFailed(true);
++    } finally {
++      setBusy(false);
++    }
++  };
+   const jump = async (filter: { province?: string; district?: string }) => {
+     setBusy(true);
+     setFailed(false);
+@@ -70,6 +87,7 @@ function PlacePicker({ onDone }: { onDone: () => void }) {
+ 
+   return (
+     <div>
++        <button type="button" disabled={busy} onClick={locate} className="min-h-11 text-accent">{t.L('Use my location','ប្រើទីតាំងរបស់ខ្ញុំ')}</button>
+       <div className="relative">
+         <IconSearch size={20} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-fg2" />
+         <input
+diff --git a/frontend/src/features/provinces-page/components/ProvincesSummary/ProvincesSummary.tsx b/frontend/src/features/provinces-page/components/ProvincesSummary/ProvincesSummary.tsx
+index 148a26e..a39cd85 100644
+--- a/frontend/src/features/provinces-page/components/ProvincesSummary/ProvincesSummary.tsx
++++ b/frontend/src/features/provinces-page/components/ProvincesSummary/ProvincesSummary.tsx
+@@ -41,7 +41,7 @@ export function ProvincesSummary({ rows, onRetry }: { rows: Row[]; onRetry: () =
+             <p className="text-[16px] leading-relaxed">
+               {t.L('Most serious level: ', 'កម្រិតធ្ងន់ធ្ងរបំផុត៖ ')}
+               <strong className="font-semibold" style={{ color: `var(--lvc-${worst})` }}>{t.pick(LEVELS[worst])}</strong>
+-              {t.L(`, in ${c[worst]} ${c[worst] === 1 ? 'province' : 'provinces'}. Each province shows its most serious commune.`, ` ក្នុងខេត្តចំនួន ${n(c[worst])}។ ខេត្តនីមួយៗបង្ហាញឃុំដែលធ្ងន់ធ្ងរបំផុត។`)}
++              {t.L(`, in ${c[worst]} ${c[worst] === 1 ? 'province' : 'provinces'}. Forecasts use provincial points.`, ` ក្នុងខេត្តចំនួន ${n(c[worst])}។ ទិន្នន័យតាមខេត្ត។`)}
+             </p>
+           )}
+           {c.none > 0 && (
+@@ -73,7 +73,7 @@ export function ProvincesSummary({ rows, onRetry }: { rows: Row[]; onRetry: () =
+             {last.none > 0 && last.none < rows.length && t.L(` Missing for ${last.none}.`, ` គ្មានទិន្នន័យសម្រាប់ ${n(last.none)}។`)}
+           </p>
+           <p className="mt-1 text-[13px] text-fg2">
+-            {drill ? t.L('Drill numbers, not a real warning', 'លេខសមយុទ្ធ មិនមែនការព្រមានពិត') : t.L('Sample forecast, not a real warning', 'ការព្យាករណ៍គំរូ មិនមែនការព្រមានពិត')}
++            {drill ? t.L('Drill numbers, not a real warning', 'លេខសមយុទ្ធ មិនមែនការព្រមានពិត') : t.L('Model forecast, not a real warning', 'ការព្យាករណ៍តាមម៉ូដែល មិនមែនការព្រមានពិត')}
+           </p>
+         </div>
+       </div>
+diff --git a/frontend/src/features/settings/components/DrillPicker/DrillPicker.tsx b/frontend/src/features/settings/components/DrillPicker/DrillPicker.tsx
+index 3151d92..2b16f65 100644
+--- a/frontend/src/features/settings/components/DrillPicker/DrillPicker.tsx
++++ b/frontend/src/features/settings/components/DrillPicker/DrillPicker.tsx
+@@ -11,8 +11,8 @@ export function DrillPicker() {
+     <>
+       <p className="mb-4 text-[15px] leading-relaxed">
+         {t.L(
+-          'A drill swaps the sample forecast for storm or heat numbers, so you can see how the warnings react. A red bar stays on screen until you end it. Nothing is sent.',
+-          'សមយុទ្ធប្ដូរការព្យាករណ៍គំរូ ទៅជាលេខព្យុះ ឬកម្ដៅ ដើម្បីមើលរបៀបដែលការព្រមានដំណើរការ។ របារក្រហមនឹងនៅលើអេក្រង់រហូតដល់អ្នកបញ្ចប់។ មិនមានអ្វីត្រូវបានផ្ញើទេ។',
++          'A drill swaps the model forecast for storm or heat numbers, so you can see how the warnings react. A red bar stays on screen until you end it. Nothing is sent.',
++          'សមយុទ្ធប្ដូរការព្យាករណ៍តាមម៉ូដែល ទៅជាលេខព្យុះ ឬកម្ដៅ ដើម្បីមើលរបៀបដែលការព្រមានដំណើរការ។ របារក្រហមនឹងនៅលើអេក្រង់រហូតដល់អ្នកបញ្ចប់។ មិនមានអ្វីត្រូវបានផ្ញើទេ។',
+         )}
+       </p>
+       <Segmented
+diff --git a/frontend/src/features/warnings/components/DrillControls/DrillControls.tsx b/frontend/src/features/warnings/components/DrillControls/DrillControls.tsx
+index d3213ca..635738b 100644
+--- a/frontend/src/features/warnings/components/DrillControls/DrillControls.tsx
++++ b/frontend/src/features/warnings/components/DrillControls/DrillControls.tsx
+@@ -4,12 +4,12 @@ import { useLanguage } from '@/providers/LanguageProvider';
+ import type { Scenario } from '@/types/api';
+ 
+ const OPTIONS: { value: Scenario; en: string; kh: string }[] = [
+-  { value: 'normal', en: 'Sample forecast', kh: 'ព្យាករណ៍គំរូ' },
++  { value: 'normal', en: 'Model forecast', kh: 'ព្យាករណ៍គំរូ' },
+   { value: 'storm', en: 'Storm drill', kh: 'សមយុទ្ធព្យុះ' },
+   { value: 'heat', en: 'Heat drill', kh: 'សមយុទ្ធកម្ដៅ' },
+ ];
+ 
+-/** Switch between the sample forecast and the two practice drills. */
++/** Switch between the model forecast and the two practice drills. */
+ export function DrillControls({ scenario, onChange }: { scenario: Scenario; onChange: (s: Scenario) => void }) {
+   const { t } = useLanguage();
+   return (
+diff --git a/frontend/src/features/warnings/components/WarningBanner/WarningBanner.tsx b/frontend/src/features/warnings/components/WarningBanner/WarningBanner.tsx
+index 8b5dabb..b8793a1 100644
+--- a/frontend/src/features/warnings/components/WarningBanner/WarningBanner.tsx
++++ b/frontend/src/features/warnings/components/WarningBanner/WarningBanner.tsx
+@@ -174,7 +174,7 @@ export function WarningBanner({ alerts, level, days, place, drill, loading, unav
+                           </p>
+                           <p className="mt-0.5 text-sm text-ink/85">{alertMessage(a, lang)}</p>
+                           <p className="mt-1 text-xs text-muted">
+-                            {a.day < 0 ? t.L('From the DataEF snapshot', 'ពីទិន្នន័យ DataEF ដែលបានរក្សាទុក') : drill ? t.L('From drill numbers', 'ពីលេខសមយុទ្ធ') : t.L('From the sample forecast', 'ពីការព្យាករណ៍គំរូ')}
++                            {a.day < 0 ? t.L('From the DataEF snapshot', 'ពីទិន្នន័យ DataEF ដែលបានរក្សាទុក') : drill ? t.L('From drill numbers', 'ពីលេខសមយុទ្ធ') : t.L('From the model forecast', 'ពីការព្យាករណ៍តាមម៉ូដែល')}
+                           </p>
+                         </div>
+                       </motion.li>
+@@ -183,8 +183,8 @@ export function WarningBanner({ alerts, level, days, place, drill, loading, unav
+                 )}
+                 <p className="mt-3 text-xs text-muted">
+                   {t.L(
+-                    'Draft thresholds, to be agreed with the Department of Meteorology. Sample data: not a real warning.',
+-                    'កម្រិតព្រាង ដែលត្រូវឯកភាពជាមួយនាយកដ្ឋានឧតុនិយម។ ទិន្នន័យគំរូ៖ មិនមែនការព្រមានពិតទេ។',
++                    'Draft thresholds, to be agreed with the Department of Meteorology. Experimental, not an official warning.',
++                    'កម្រិតព្រាង ដែលត្រូវឯកភាពជាមួយនាយកដ្ឋានឧតុនិយម។ មិនមែនការព្រមានផ្លូវការទេ។',
+                   )}
+                 </p>
+               </div>
+diff --git a/frontend/src/hooks/useResource.ts b/frontend/src/hooks/useResource.ts
+index 692ae09..957606e 100644
+--- a/frontend/src/hooks/useResource.ts
++++ b/frontend/src/hooks/useResource.ts
+@@ -44,14 +44,22 @@ export function useResource<T>(key: string | null, load: () => Promise<T>): Reso
+             timer = setTimeout(() => attempt(n + 1), RETRY_DELAY_MS);
+             return;
+           }
+-          setState((s) => ({ ...s, error: error instanceof Error ? error : new Error(String(error)), loading: false }));
++          setState((s) => ({ ...s, data:undefined, dataKey:null, error: error instanceof Error ? error : new Error(String(error)), loading: false }));
+         },
+       );
+     };
+     attempt(0);
++    const timed = /^(readings|forecast:|forecasts:|data-check)/.test(key);
++    const refresh = () => {
++      if (document.visibilityState === 'visible') setNonce(n => n+1);
++    };
++    const interval = timed ? setInterval(refresh, 5*60*1000) : undefined;
++    if (timed) document.addEventListener('visibilitychange',refresh);
+     return () => {
+       alive = false;
+       clearTimeout(timer);
++      clearInterval(interval);
++      document.removeEventListener('visibilitychange',refresh);
+     };
+   }, [key, nonce]);
+ 
+diff --git a/frontend/src/lib/api/client.ts b/frontend/src/lib/api/client.ts
+index 140503c..7358a9b 100644
+--- a/frontend/src/lib/api/client.ts
++++ b/frontend/src/lib/api/client.ts
+@@ -9,23 +9,8 @@ export class ApiError extends Error {
+   }
+ }
+ 
+-declare global {
+-  interface Window {
+-    /** Requests started by earlyDataScript, by path. Each is used once. */
+-    __wfcEarly?: Record<string, Promise<unknown>>;
+-  }
+-}
+-
+-const giveUp = (ms: number) => new Promise<null>((r) => setTimeout(() => r(null), ms));
+-
+ /** GET a JSON resource from the backend, with a timeout and typed errors. */
+ export async function getJson<T>(path: string): Promise<T> {
+-  const early = typeof window === 'undefined' ? undefined : window.__wfcEarly?.[path];
+-  if (early) {
+-    delete window.__wfcEarly![path];
+-    const body = await Promise.race([early, giveUp(env.requestTimeoutMs)]);
+-    if (body) return body as T;
+-  }
+   let res: Response;
+   try {
+     res = await fetch(`${env.apiUrl}${path}`, {
+diff --git a/frontend/src/lib/api/repository.ts b/frontend/src/lib/api/repository.ts
+index e67dcf7..d123813 100644
+--- a/frontend/src/lib/api/repository.ts
++++ b/frontend/src/lib/api/repository.ts
+@@ -1,5 +1,4 @@
+-import { withCommonSpelling } from '@/lib/domain/placeNames';
+-import { getJson } from './client';
++import { springRepository } from './spring';
+ import type {
+   Commune, CommuneDetail, DataCheckItem, DataSourceLink, District, Envelope, ForecastDay, MapCommune, Province, ProvinceForecast, ProvinceMap, Reading, Scenario,
+ } from '@/types/api';
+@@ -16,47 +15,11 @@ export interface WeatherRepository {
+   communeMap(provinceCode: string): Promise<Envelope<MapCommune[]>>;
+   readings(): Promise<Envelope<Record<string, Reading>>>;
+   forecast(communeCode: string, scenario: Scenario): Promise<Envelope<ForecastDay[]>>;
+-  /** Worst sample values per province, and every commune in one province (Map and Provinces pages). */
++  /** Province forecast points and cached communes in one province (Map and Provinces pages). */
+   provinceForecasts(scenario: Scenario): Promise<Envelope<Record<string, ProvinceForecast>>>;
+   communeForecasts(provinceCode: string, scenario: Scenario): Promise<Envelope<Record<string, ForecastDay[]>>>;
+   sources(): Promise<Envelope<DataSourceLink[]>>;
+   dataCheck(): Promise<Envelope<DataCheckItem[]>>;
+ }
+ 
+-/** HTTP implementation for the NestJS API. Reference data is cached for the session; failed requests are not cached. */
+-export function createHttpRepository(get: typeof getJson = getJson): WeatherRepository {
+-  const cache = new Map<string, Promise<unknown>>();
+-  const places = <T>(p: Promise<T>) => p.then(withCommonSpelling);
+-  const cached = <T>(path: string, fix: (p: Promise<T>) => Promise<T> = (p) => p): Promise<T> => {
+-    const hit = cache.get(path);
+-    if (hit) return hit as Promise<T>;
+-    const p = fix(get<T>(path)).catch((e) => {
+-      cache.delete(path);
+-      throw e;
+-    });
+-    cache.set(path, p);
+-    return p;
+-  };
+-  const qs = (o: Record<string, string | number | undefined>) =>
+-    new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)])).toString();
+-
+-  return {
+-    provinces: () => cached('/provinces', places),
+-    districts: (province) => cached(`/districts?${qs({ province })}`, places),
+-    communes: (filter) => cached(`/communes?${qs(filter)}`, places),
+-    searchCommunes: (q, limit = 7) => places(get(`/communes/search?${qs({ q, limit })}`)),
+-    commune: (code) => cached(`/communes/${encodeURIComponent(code)}`, places),
+-    provinceMap: () => cached('/map/provinces', places),
+-    communeMap: (province) => cached(`/map/provinces/${encodeURIComponent(province)}/communes`, places),
+-    readings: () => cached('/readings/now'),
+-    forecast: (code, scenario) => cached(`/forecast/${encodeURIComponent(code)}?${qs({ scenario })}`),
+-    provinceForecasts: (scenario) => cached(`/forecasts/provinces?${qs({ scenario })}`),
+-    communeForecasts: (province, scenario) => cached(`/forecasts/communes?${qs({ province, scenario })}`),
+-    sources: () => cached('/sources'),
+-    dataCheck: () => cached('/data-check'),
+-  };
+-}
+-
+-export const repository: WeatherRepository = createHttpRepository();
+-
+-
++export const repository: WeatherRepository = springRepository();
+diff --git a/frontend/src/lib/api/spring.ts b/frontend/src/lib/api/spring.ts
+new file mode 100644
+index 0000000..2ed0eef
+--- /dev/null
++++ b/frontend/src/lib/api/spring.ts
+@@ -0,0 +1,134 @@
++import type { WeatherRepository } from './repository';
++import type { CommuneDetail, Envelope, ForecastDay, Reading, Scenario } from '@/types/api';
++import { getJson } from './client';
++import { withCommonSpelling } from '@/lib/domain/placeNames';
++import { parseReadingTime } from '@/lib/domain/age';
++
++type Place = Pick<CommuneDetail,'code'|'en'|'kh'|'lat'|'lon'> & {
++  district_en:string; district_kh:string; province_en:string; province_kh:string;
++};
++const fields=['precipitation_sum','precipitation_probability_max','temperature_2m_max','wind_gusts_10m_max'] as const;
++type Daily = {time:string[]} & Record<typeof fields[number], (number|null)[]>;
++type Point = {code:string; fetchedAt:string; daily:Daily};
++type Shape = {properties:Record<string,unknown>; geometry:{type:string;coordinates:unknown}};
++type Ring = number[][];
++const point = (lon:number,lat:number) => ({x:Math.round((lon-102)*180), y:Math.round((14.8-lat)*190)});
++function outline(shape:Shape) {
++  const g=shape.geometry;
++  const polygons=g.type==='Polygon'?[g.coordinates as Ring[]]:g.type==='MultiPolygon'?g.coordinates as Ring[][]:[];
++  return polygons.flat().map(ring=>ring.map(([lon,lat],i)=>{
++    const {x,y}=point(lon,lat);
++    return (i?'L':'M')+x+' '+y;
++  }).join('')+'Z').join('');
++}
++function pack<T>(data:T,asOf?:string):Envelope<T>{
++  return {data,meta:{source:asOf?'snapshot':'reference',asOf:asOf??new Date().toISOString()}};
++}
++function fresh(ms:number,limit=5400000){
++  const age=Date.now()-ms;
++  return age>=-300000 && age<limit;
++}
++export function forecastDays(row:Point, scenario:Scenario):ForecastDay[]{
++  const d=row.daily;
++  if(!fresh(Date.parse(row.fetchedAt),7200000) || !Array.isArray(d?.time)) return [];
++  const result:ForecastDay[]=[];
++  for(let n=0;n<3;n++){
++    const date=new Date(Date.now()+25200000+n*86400000).toISOString().slice(0,10);
++    const i=d.time.indexOf(date);
++    const values=fields.map(k=>d[k]?.[i]);
++    if(i<0 || !values.every(Number.isFinite)) break;
++    const [rainMm,rainChance,maxTempC,maxGustKmh]=values as number[];
++    if(rainMm<0 || rainChance<0 || rainChance>100 || maxGustKmh<0) break;
++    const day={date,rainMm,rainChance,maxTempC,maxGustKmh};
++    if(scenario==='storm') Object.assign(day,{rainMm:60,rainChance:100,maxGustKmh:85});
++    if(scenario==='heat') day.maxTempC=42;
++    result.push(day);
++  }
++  return result;
++}
++type Observation={
++  code:string; temp_c:number; feelslike_c:number; humidity:number; precip_mm:number;
++  wind_kph:number; gust_kph:number; wind_dir:string; cloud:number; condition_text:string;
++  last_updated:string; pm2_5:number|null; pm10:number|null; us_epa_index:number|null; uv:number|null;
++};
++function heatIndex(c:number,h:number){
++  const f=c*1.8+32;
++  const simple=(f+61+(f-68)*1.2+h*.094)/2;
++  if((simple+f)/2<80) return (simple-32)/1.8;
++  let hi=-42.379+2.04901523*f+10.14333127*h-.22475541*f*h-.00683783*f*f-.05481717*h*h+
++    .00122874*f*f*h+.00085282*f*h*h-.00000199*f*f*h*h;
++  if(h<13 && f>=80 && f<=112) hi-=(13-h)/4*Math.sqrt((17-Math.abs(f-95))/17);
++  if(h>85 && f>=80 && f<=87) hi+=(h-85)/10*(87-f)/5;
++  return (hi-32)/1.8;
++}
++export function springRepository(get= getJson):WeatherRepository {
++  let catalog:Promise<CommuneDetail[]>|undefined;
++  const places=()=>catalog??=get<Place[]>('/weather/dashboard/places').then(rows=>withCommonSpelling(rows.map(r=>({
++    ...r,...point(r.lon,r.lat),approximate:true,provinceCode:r.code.slice(0,2),districtCode:r.code.slice(0,4),
++    district:{en:r.district_en,kh:r.district_kh},province:{en:r.province_en,kh:r.province_kh}
++  })))).catch(e=>{catalog=undefined;throw e});
++  const provinces=async()=>{
++    const all=await places();
++    return Array.from(new Map(all.map(c=>[c.provinceCode,c.province])),([code,name])=>({
++      ...name,code,population:null,communeCount:all.filter(c=>c.provinceCode===code).length
++    }));
++  };
++  const daily=(province?:string)=>get<Point[]>('/weather/dashboard/daily'+(province?'?province='+encodeURIComponent(province):''));
++  return {
++    provinces:async()=>pack(await provinces()),
++    districts:async provinceCode=>pack(Array.from(new Map((await places()).filter(c=>c.provinceCode===provinceCode)
++      .map(c=>[c.districtCode,c.district])),([code,name])=>({...name,code,provinceCode}))),
++    communes:async f=>pack((await places()).filter(c=>(!f.district||c.districtCode===f.district)&&(!f.province||c.provinceCode===f.province))),
++    commune:async code=>{
++      const found=(await places()).find(c=>c.code===code);
++      if(!found) throw Error('Unknown commune');
++      return pack(found);
++    },
++    searchCommunes:async(q,limit=7)=>pack((await places()).filter(c=>
++      [c.en,c.kh,c.code,c.district.en,c.district.kh,c.province.en,c.province.kh].some(v=>v.toLowerCase().includes(q.trim().toLowerCase()))).slice(0,limit)),
++    provinceMap:async()=>{
++      const geo=await get<{features:Shape[]}>('/map/boundaries/province');
++      const shapes=(await provinces()).map(p=>{
++        const shape=geo.features.find(s=>Object.entries(s.properties??{}).some(([key,v])=>
++          /^(adm1_pcode|hrpcode|province_code|pro_code|code|pcode|gid_1|PRO_CODE_1)$/i.test(key)
++          && String(v).replace(/^KH/i,'').padStart(2,'0')===p.code));
++        return {...p,path:shape?outline(shape):''};
++      });
++      if(!shapes.length||shapes.some(p=>!p.path)) throw Error('Incomplete province boundaries');
++      return pack({width:1000,height:835,provinces:shapes});
++    },
++    communeMap:async code=>pack((await places()).filter(c=>c.provinceCode===code&&Number.isFinite(c.lat)&&Number.isFinite(c.lon)).map(c=>({...c,path:null}))),
++    readings:async()=>{
++      const result:Record<string,Reading>={};
++      for(const r of await get<Observation[]>('/weather/dashboard/readings')){
++        if(!fresh(parseReadingTime(r.last_updated)??0)||![r.temp_c,r.humidity,r.feelslike_c,r.precip_mm,r.wind_kph,r.gust_kph,r.cloud].every(Number.isFinite)) continue;
++        result[r.code]={tempC:r.temp_c,feelsLikeC:r.feelslike_c,heatIndexC:heatIndex(r.temp_c,r.humidity),
++          humidity:r.humidity,rainMm:r.precip_mm,windKmh:r.wind_kph,gustKmh:r.gust_kph,windDir:r.wind_dir??'',
++          cloud:r.cloud,condition:r.condition_text??'',updated:r.last_updated,pm25:r.pm2_5??null,
++          pm10:r.pm10??null,usEpaIndex:r.us_epa_index??null,uv:r.uv??null};
++      }
++      return pack(result,Object.values(result).map(r=>r.updated).sort().at(-1)??'');
++    },
++    forecast:async(code,scenario)=>{
++      const r=await get<{forecast:{daily:Daily};stale:boolean;fetchedAt:string}>('/weather/forecast?code='+encodeURIComponent(code));
++      const days=r.stale?[]:forecastDays({code,daily:r.forecast.daily,fetchedAt:r.fetchedAt},scenario);
++      if(!days.length) throw Error('No recent forecast');
++      return pack(days,r.fetchedAt);
++    },
++    provinceForecasts:async scenario=>{
++      const rows=await daily();
++      return pack(Object.fromEntries(rows.filter(r=>r.code.length===2).map(r=>[r.code,{communes:0,worst:forecastDays(r,scenario)}])),rows.map(r=>r.fetchedAt).sort().at(-1));
++    },
++    communeForecasts:async(code,scenario)=>{
++      const rows=(await daily(code)).filter(r=>r.code.length===6&&r.code.startsWith(code));
++      return pack(Object.fromEntries(rows.map(r=>[r.code,forecastDays(r,scenario)])),rows.map(r=>r.fetchedAt).sort().at(-1));
++    },
++    sources:async()=>pack([{label:'DataEF',url:'https://data.mef.gov.kh/'},{label:'Open-Meteo',url:'https://open-meteo.com/'}]),
++    dataCheck:async()=>{
++      const rows=await daily();
++      const count=rows.filter(r=>r.code.length===2&&forecastDays(r,'normal').length===3).length;
++      return pack([{kind:count===25?'ok':'warn',title:{en:'Complete provincial forecasts',kh:'ការព្យាករណ៍ខេត្តពេញលេញ'},
++        detail:{en:count+' / 25',kh:count+' / 25'}}]);
++    }
++  };
++}
+diff --git a/frontend/src/lib/domain/share.ts b/frontend/src/lib/domain/share.ts
+index 3e374d3..a25cd9b 100644
+--- a/frontend/src/lib/domain/share.ts
++++ b/frontend/src/lib/domain/share.ts
+@@ -23,7 +23,7 @@ export function alertText({ commune: c, top, drill, advice, audience, lang, mess
+     ? `${K ? 'ការព្រមាន៖ ' : 'Warning: '}${ALERT_TITLE[top.type][lang]} (${K ? lvl.kh : lvl.en})`
+     : K ? 'អាកាសធាតុធម្មតា' : 'Normal weather';
+   const place = K ? `${c.kh} · ${c.district.kh} · ${c.province.kh}` : `${c.en} · ${c.district.en} · ${c.province.en}`;
+-  const src = drill ? (K ? 'លេខសមយុទ្ធ' : 'drill numbers') : K ? 'ព្យាករណ៍គំរូ' : 'sample forecast';
++  const src = drill ? (K ? 'លេខសមយុទ្ធ' : 'drill numbers') : K ? 'ព្យាករណ៍គំរូ' : 'model forecast';
+   return [
+     `${drill ? (K ? '[សមយុទ្ធ មិនមែនពិត] ' : '[DRILL, NOT REAL] ') : ''}${head}`,
+     `${K ? 'ទីតាំង៖ ' : 'Where: '}${place}`,
+diff --git a/frontend/src/providers/AppStateProvider.tsx b/frontend/src/providers/AppStateProvider.tsx
+index 9ac127a..b7dcd68 100644
+--- a/frontend/src/providers/AppStateProvider.tsx
++++ b/frontend/src/providers/AppStateProvider.tsx
+@@ -4,7 +4,10 @@ import { env } from '@/config/env';
+ import type { Scenario } from '@/types/api';
+ import type { Audience } from '@/types/domain';
+ 
++export type Session = { token:string; fullName:string; userId:number };
+ interface AppState {
++  session: Session|null;
++  setSession: (s:Session|null)=>void;
+   /** False until the saved commune has been read, so the wrong place never flashes. */
+   ready: boolean;
+   communeCode: string;
+@@ -22,6 +25,7 @@ const AUDIENCES: Audience[] = ['farmer', 'fisher', 'family', 'school'];
+ 
+ /** What the user chose, shared by every page. A drill is never saved: reloading always ends it. */
+ export function AppStateProvider({ children }: { children: ReactNode }) {
++  const [session,setSession]=useState<Session|null>(null);
+   const [ready, setReady] = useState(false);
+   const [communeCode, setCommune] = useState<string>(env.defaultCommune);
+   const [scenario, setScenario] = useState<Scenario>('normal');
+@@ -37,7 +41,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
+ 
+   const value = useMemo<AppState>(
+     () => ({
+-      ready,
++      session, setSession, ready,
+       communeCode,
+       setCommuneCode: (code) => {
+         setCommune(code);
+@@ -51,7 +55,7 @@ export function AppStateProvider({ children }: { children: ReactNode }) {
+         localStorage.setItem(AUDIENCE_KEY, a);
+       },
+     }),
+-    [ready, communeCode, scenario, audience],
++    [session, ready, communeCode, scenario, audience],
+   );
+   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+ }
+diff --git a/frontend/src/providers/WeatherProvider.tsx b/frontend/src/providers/WeatherProvider.tsx
+index cb91da1..19217a3 100644
+--- a/frontend/src/providers/WeatherProvider.tsx
++++ b/frontend/src/providers/WeatherProvider.tsx
+@@ -29,7 +29,7 @@ function useWeatherState() {
+ 
+   const today = days?.[0];
+   const condition = isCompleteDay(today) ? dayCondition(today) : null;
+-  // The sky follows today's sample forecast and Cambodia's clock, never the saved readings.
++  // The sky follows today's model forecast and Cambodia's clock, never the saved readings.
+   const weather = preview.weather ?? condition?.sky ?? 'unknown';
+   const time = preview.time ?? (now === null ? 'day' : skyTimeAt(now));
+   const scene = useMemo<Scene>(() => ({ weather, time }), [weather, time]);
+diff --git a/frontend/src/providers/displayBoot.ts b/frontend/src/providers/displayBoot.ts
+index 36f8f2d..cb65315 100644
+--- a/frontend/src/providers/displayBoot.ts
++++ b/frontend/src/providers/displayBoot.ts
+@@ -1,5 +1,3 @@
+-import { env } from '@/config/env';
+-
+ export const THEME_KEY = 'wfc-theme';
+ export const MOTION_KEY = 'wfc-sky-motion';
+ 
+@@ -10,8 +8,3 @@ export const displayBootScript = `(function(){var d=document.documentElement,g=f
+ var t=g(localStorage,'${THEME_KEY}');if(t!=='light'&&t!=='dark')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';d.dataset.theme=t;
+ var n=navigator,c=n.connection||{};d.dataset.perf=(c.saveData||(n.deviceMemory&&n.deviceMemory<=2)||(matchMedia('(pointer: coarse)').matches&&n.hardwareConcurrency&&n.hardwareConcurrency<=4))?'low':'high';
+ d.dataset.sky=g(localStorage,'${MOTION_KEY}')==='off'?'off':'on'})()`;
+-
+-/** Version 2 pages: asks for the data while the JavaScript is still downloading, which saves seconds on a slow phone.
+- *  lib/api/client.ts picks these requests up. If one fails, the normal request and its retries take over. */
+-export const earlyDataScript = `(function(){if(location.pathname.indexOf('/classic')===0)return;var c='${env.defaultCommune}';try{var s=localStorage.getItem('wfc-commune');if(/^[0-9]{6}$/.test(s||''))c=s}catch(e){}
+-var w=window.__wfcEarly={};['/communes/'+c,'/forecast/'+c+'?scenario=normal','/readings/now'].forEach(function(p){w[p]=fetch('${env.apiUrl}'+p,{headers:{Accept:'application/json'}}).then(function(r){return r.ok?r.json():null},function(){return null})})})()`;

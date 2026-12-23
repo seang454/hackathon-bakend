@@ -1,0 +1,266 @@
+diff --git a/frontend/src/app/(v2)/overview/page.tsx b/frontend/src/app/(v2)/overview/page.tsx
+new file mode 100644
+index 0000000..03aaca8
+--- /dev/null
++++ b/frontend/src/app/(v2)/overview/page.tsx
+@@ -0,0 +1,7 @@
++import { WeatherOverview } from '@/features/home';
++
++export const metadata = { title: 'Weather overview · Cambodia Weather' };
++
++export default function OverviewPage() {
++  return <WeatherOverview />;
++}
+diff --git a/frontend/src/components/layout/PageFrame/PageFrame.tsx b/frontend/src/components/layout/PageFrame/PageFrame.tsx
+index 01de66f..859ffd9 100644
+--- a/frontend/src/components/layout/PageFrame/PageFrame.tsx
++++ b/frontend/src/components/layout/PageFrame/PageFrame.tsx
+@@ -26,7 +26,7 @@ function Frame({ children }: { children: ReactNode }) {
+   const arriving = first.current !== path;
+   if (arriving) first.current = '';
+   return (
+-    <div className={s.page} data-home={path === '/' || undefined} data-drill={drill || undefined}>
++    <div className={s.page} data-home={path === '/' || path === '/overview' || undefined} data-drill={drill || undefined}>
+       <Sky scene={scene} />
+       <motion.main
+         key={path}
+diff --git a/frontend/src/features/home/components/HomePage/HomePage.tsx b/frontend/src/features/home/components/HomePage/HomePage.tsx
+index deaafd4..612828d 100644
+--- a/frontend/src/features/home/components/HomePage/HomePage.tsx
++++ b/frontend/src/features/home/components/HomePage/HomePage.tsx
+@@ -1,4 +1,6 @@
+ 'use client';
++import Link from 'next/link';
++import { Today, Hourly } from './Today';
+ import { useShell } from '@/components/layout/AppShell';
+ import { useLanguage } from '@/providers/LanguageProvider';
+ import { useWeather } from '@/providers/WeatherProvider';
+@@ -10,8 +12,15 @@ import { SavedReadings } from '../SavedReadings';
+ import { WarningCard } from '../WarningCard';
+ import { WhatToDo } from '../WhatToDo';
+ 
+-/** Version 2 Home. Order: location, warning, what to do, 3-day forecast, last readings. */
+ export function HomePage() {
++  return <Dashboard overview={false} />;
++}
++
++export function WeatherOverview() {
++  return <Dashboard overview />;
++}
++
++function Dashboard({ overview }: { overview: boolean }) {
+   const { t } = useLanguage();
+   const { openSheet } = useShell();
+   const home = useWeather();
+@@ -19,10 +28,12 @@ export function HomePage() {
+ 
+   return (
+     <>
+-      <PlaceHeader home={home} onChangePlace={() => openSheet('place')} />
++      <PlaceHeader compact={!overview} home={home} onChangePlace={() => openSheet('place')} />
+       <div className="grid gap-3 lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:gap-5">
+         <div className="grid min-w-0 content-start gap-3 lg:gap-5">
++          {!overview && <Today home={home} />}
+           <WarningCard home={home} />
++          {!overview && <Hourly home={home} />}
+           <WhatToDo home={home} />
+           <ForecastList home={home} />
+         </div>
+@@ -32,6 +43,9 @@ export function HomePage() {
+         </div>
+       </div>
+       <footer className="mt-6 flex flex-wrap items-center justify-between gap-x-6 gap-y-1 px-1 text-[13px] leading-relaxed text-fg2">
++        <Link className="v2-press inline-flex min-h-11 items-center font-semibold text-accent underline underline-offset-4" href={overview ? '/' : '/overview'}>
++          {overview ? t.L('Back to Home', 'ត្រឡប់ទៅទំព័រដើម') : t.L('Weather overview', 'ទិដ្ឋភាពទូទៅនៃអាកាសធាតុ')}
++        </Link>
+         <p>
+           {home.previewing && <strong>{t.L('Sky preview is on. ', 'កំពុងសាកមើលមេឃ។ ')}</strong>}
+           {t.L('Student prototype for the Open Data and AI hackathon. Nothing here is an official warning.', 'គំរូរបស់និស្សិតសម្រាប់ Hackathon។ នេះមិនមែនជាការព្រមានផ្លូវការទេ។')}
+diff --git a/frontend/src/features/home/components/HomePage/Today.tsx b/frontend/src/features/home/components/HomePage/Today.tsx
+new file mode 100644
+index 0000000..f888936
+--- /dev/null
++++ b/frontend/src/features/home/components/HomePage/Today.tsx
+@@ -0,0 +1,77 @@
++'use client';
++
++import { IconCloud, IconDrop, IconWind } from '@/components/ui/Icons';
++import { WeatherIcon } from '@/components/ui/WeatherIcon';
++import { SolidCard, LoadingLines, MissingNote } from '@/components/ui/SolidCard';
++import { useLanguage } from '@/providers/LanguageProvider';
++import type { WeatherState } from '@/providers/WeatherProvider';
++import type { HourForecast } from '@/types/api';
++
++function remaining({today,now}: WeatherState) {
++  if (!now || !today?.hours) return [];
++  const local = new Date(now + 7 * 3600000).toISOString();
++  if (local.slice(0,10) !== today.date) return [];
++  return today.hours.filter(h => h.time >= local.slice(11,13)+':00');
++}
++
++function HourIcon({hour, size}: {hour:HourForecast; size:number}) {
++  const {code,daylight} = hour;
++  if (code === null) return <span aria-hidden="true">—</span>;
++  if (code <= 1 && daylight === false) {
++    return <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
++      <path d="M25 21A12 12 0 0 1 12 5a12 12 0 1 0 13 16Z" fill="currentColor" fillOpacity=".18" stroke="currentColor" strokeWidth="1.6"/>
++    </svg>;
++  }
++  const icon = code >= 95 ? 'storm' : code >= 61 ? 'rain' : code >= 51 ? 'showers' : code >= 2 ? 'cloud' : 'sun';
++  return <WeatherIcon icon={icon} size={size} />;
++}
++
++export function Today({home}: {home: WeatherState}) {
++  const {t} = useLanguage();
++  const {today,condition,drill,forecastLoading,forecast} = home;
++  const first = remaining(home)[0];
++  const current = first && home.now && first.time.slice(0,2) === new Date(home.now+25200000).toISOString().slice(11,13) ? first : undefined;
++  const value = (v:number|null|undefined, unit:string) => v == null ? '—' : t.num(v)+unit;
++  const metrics = [
++    {Icon:IconWind, name:t.L('Wind','ខ្យល់'), text:value(current?.wind,' '+t.unit.kmh)},
++    {Icon:IconDrop, name:t.L('Humidity','សំណើម'), text:value(current?.humidity,'%')},
++    {Icon:IconCloud, name:t.L('Rain chance','ឱកាសភ្លៀង'), text:value(current?.chance,'%')},
++  ];
++  return <SolidCard title={<>{t.L('Today','ថ្ងៃនេះ')} <span className="text-sm font-normal text-fg2">{today && t.dayMonth(today.date)}</span></>}
++    note={drill ? t.L('Drill','សមយុទ្ធ') : t.L('Model forecast','ការព្យាករណ៍តាមម៉ូដែល')}>
++    {today && condition ? <>
++      <div className="flex items-center justify-between gap-2 py-2">
++        <div>
++          <div className="text-[clamp(3.75rem,17vw,5.5rem)] font-light leading-none tracking-tight">{t.num(current?.temperature ?? today.maxTempC)}°</div>
++          <p className="mt-2 text-sm text-fg2">{current ? t.digits(current.time) : t.L('Daily high','សីតុណ្ហភាពខ្ពស់បំផុត')}</p>
++        </div>
++        {current && current.code !== null ? <HourIcon hour={current} size={104}/> : <WeatherIcon icon={condition.icon} size={104}/>}
++      </div>
++      <p className="text-lg font-semibold">{t.pick(condition.label)}</p>
++      <p className="text-sm leading-relaxed text-fg2">{t.L('High','ខ្ពស់')} {t.num(today.maxTempC)}° · {t.L('Low','ទាប')} {value(today.lowC,'°')}</p>
++      {!drill && <dl className="mt-4 grid grid-cols-3 gap-2">
++        {metrics.map(({Icon,name,text})=><div key={name} className="rounded-2xl bg-well p-2.5 sm:p-4">
++          <dt className="flex flex-col gap-1 text-[13px] leading-relaxed text-fg2"><Icon size={19}/>{name}</dt>
++          <dd className="text-[15px] font-semibold tabular-nums">{text}</dd>
++        </div>)}
++      </dl>}
++    </> : forecastLoading ? <LoadingLines height={220} label={t.L('Loading forecast','កំពុងផ្ទុកការព្យាករណ៍')}/> :
++      <MissingNote text={t.L('Forecast unavailable','មិនមានការព្យាករណ៍')} action={t.L('Try again','ព្យាយាមម្ដងទៀត')} onRetry={forecast.retry}/>}
++  </SolidCard>;
++}
++
++export function Hourly({home}: {home: WeatherState}) {
++  const {t} = useLanguage();
++  const hours = remaining(home);
++  if (home.drill) return null;
++  return <SolidCard title={t.L('Today by the hour','អាកាសធាតុតាមម៉ោង')} note={t.L('Cambodia time','ម៉ោងកម្ពុជា')}>
++    {home.forecastLoading ? <LoadingLines height={88} label={t.L('Loading','កំពុងផ្ទុក')}/> :
++      hours.length ? <ol className="flex snap-x gap-1 overflow-x-auto pb-2">
++        {hours.map(hour=><li key={hour.time} className="flex min-w-[52px] shrink-0 basis-[calc(20%-4px)] snap-start flex-col items-center gap-2 rounded-2xl bg-well py-3">
++          <time className="text-xs tabular-nums text-fg2">{t.digits(hour.time)}</time>
++          <HourIcon hour={hour} size={30}/>
++          <span className="text-base font-semibold">{t.num(hour.temperature)}°</span>
++        </li>)}
++      </ol> : <p className="text-sm text-fg2">{t.L('Hourly forecast unavailable','មិនមានការព្យាករណ៍តាមម៉ោង')}</p>}
++  </SolidCard>;
++}
+diff --git a/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx b/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx
+index 339383e..144eed6 100644
+--- a/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx
++++ b/frontend/src/features/home/components/PlaceHeader/PlaceHeader.tsx
+@@ -7,13 +7,13 @@ import { SkyText } from '@/features/sky';
+ import s from './PlaceHeader.module.css';
+ 
+ /** Place name and today's forecast, set straight on the sky. The bottom of this block is left open for the landscape. */
+-export function PlaceHeader({ home, onChangePlace }: { home: WeatherState; onChangePlace: () => void }) {
++export function PlaceHeader({ home, onChangePlace, compact = false }: { home: WeatherState; compact?: boolean; onChangePlace: () => void }) {
+   const { t } = useLanguage();
+   const reduce = useReducedMotion();
+   const { commune: c, today, condition, scene, drill } = home;
+ 
+   return (
+-    <SkyText scene={scene} className={s.header} label={t.L('Your place and today', 'ទីតាំងរបស់អ្នក និងថ្ងៃនេះ')}>
++    <SkyText scene={scene} className={compact ? 'px-1 pt-[var(--head)] pb-4' : s.header} label={t.L('Your place and today', 'ទីតាំងរបស់អ្នក និងថ្ងៃនេះ')}>
+       <div className="flex items-start justify-between gap-3">
+         <AnimatePresence mode="popLayout" initial={false}>
+           <motion.div
+@@ -36,7 +36,7 @@ export function PlaceHeader({ home, onChangePlace }: { home: WeatherState; onCha
+         </button>
+       </div>
+ 
+-      <div className="mt-2 lg:mt-5">
++      {!compact && <div className="mt-2 lg:mt-5">
+         {condition && today ? (
+           <motion.div key={`${c?.code}-${home.scenario}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.3 }}>
+             <p className="flex items-center gap-4">
+@@ -55,7 +55,7 @@ export function PlaceHeader({ home, onChangePlace }: { home: WeatherState; onCha
+             {home.forecastLoading ? t.L('Loading today’s forecast…', 'កំពុងបើកការព្យាករណ៍ថ្ងៃនេះ…') : t.L('Today’s forecast is missing', 'គ្មានទិន្នន័យព្យាករណ៍សម្រាប់ថ្ងៃនេះ')}
+           </p>
+         )}
+-      </div>
++      </div>}
+     </SkyText>
+   );
+ }
+diff --git a/frontend/src/lib/api/spring.ts b/frontend/src/lib/api/spring.ts
+index 2ed0eef..e0b30e6 100644
+--- a/frontend/src/lib/api/spring.ts
++++ b/frontend/src/lib/api/spring.ts
+@@ -9,6 +9,7 @@ type Place = Pick<CommuneDetail,'code'|'en'|'kh'|'lat'|'lon'> & {
+ };
+ const fields=['precipitation_sum','precipitation_probability_max','temperature_2m_max','wind_gusts_10m_max'] as const;
+ type Daily = {time:string[]} & Record<typeof fields[number], (number|null)[]>;
++type Hourly = {time:string[]} & Partial<Record<'temperature_2m'|'weather_code'|'is_day'|'wind_speed_10m'|'relative_humidity_2m'|'precipitation_probability',(number|null)[]>>;
+ type Point = {code:string; fetchedAt:string; daily:Daily};
+ type Shape = {properties:Record<string,unknown>; geometry:{type:string;coordinates:unknown}};
+ type Ring = number[][];
+@@ -110,9 +111,29 @@ export function springRepository(get= getJson):WeatherRepository {
+       return pack(result,Object.values(result).map(r=>r.updated).sort().at(-1)??'');
+     },
+     forecast:async(code,scenario)=>{
+-      const r=await get<{forecast:{daily:Daily};stale:boolean;fetchedAt:string}>('/weather/forecast?code='+encodeURIComponent(code));
++      const r=await get<{forecast:{daily:Daily & {temperature_2m_min?:number[]};hourly?:Hourly};stale:boolean;fetchedAt:string}>('/weather/forecast?code='+encodeURIComponent(code));
+       const days=r.stale?[]:forecastDays({code,daily:r.forecast.daily,fetchedAt:r.fetchedAt},scenario);
+       if(!days.length) throw Error('No recent forecast');
++      if (scenario === 'normal') {
++        const {daily, hourly} = r.forecast;
++        const today = days[0];
++        const low = daily.temperature_2m_min?.[daily.time.indexOf(today.date)];
++        if (Number.isFinite(low)) today.lowC = low;
++        if (Array.isArray(hourly?.time)) {
++          const metric = (v:number|null|undefined, max=Infinity) =>
++            typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : null;
++          today.hours = hourly.time.flatMap((time,i) => {
++            const temperature = hourly.temperature_2m?.[i];
++            if (typeof time !== 'string' || !time.startsWith(today.date+'T') ||
++                typeof temperature !== 'number' || !Number.isFinite(temperature)) return [];
++            const light = hourly.is_day?.[i];
++            return [{time:time.slice(11,16),temperature,code:metric(hourly.weather_code?.[i],99),
++              daylight:light===1 ? true : light===0 ? false : null,
++              wind:metric(hourly.wind_speed_10m?.[i]), humidity:metric(hourly.relative_humidity_2m?.[i],100),
++              chance:metric(hourly.precipitation_probability?.[i],100)}];
++          });
++        }
++      }
+       return pack(days,r.fetchedAt);
+     },
+     provinceForecasts:async scenario=>{
+diff --git a/frontend/src/types/api.ts b/frontend/src/types/api.ts
+index 85a0ed5..d4b450c 100644
+--- a/frontend/src/types/api.ts
++++ b/frontend/src/types/api.ts
+@@ -91,7 +91,19 @@ export interface Reading {
+ 
+ export type Scenario = 'normal' | 'storm' | 'heat';
+ 
++export interface HourForecast {
++  time: string;
++  temperature: number;
++  code: number | null;
++  daylight: boolean | null;
++  wind: number | null;
++  humidity: number | null;
++  chance: number | null;
++}
++
+ export interface ForecastDay {
++  lowC?: number;
++  hours?: HourForecast[];
+   date: string; // YYYY-MM-DD
+   rainMm: number;
+   rainChance: number; // %
