@@ -476,6 +476,7 @@ public class AiAdvisorService {
                     emitter.complete();
                 }
             } catch (Exception ex) {
+                log.warn("AI SSE stream interrupted (emittedAnyChunk={}): {}", emittedAnyChunk.get(), ex.getMessage());
                 if (!clientDisconnected.get()) {
                     sendSseEvent(emitter, clientDisconnected, emittedAnyChunk.get() ? "partial" : "error",
                             Map.of("message", "Generation interrupted. Please retry."));

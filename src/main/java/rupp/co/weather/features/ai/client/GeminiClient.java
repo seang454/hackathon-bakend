@@ -160,30 +160,39 @@ public class GeminiClient {
                     continue;
                 }
                 JsonNode node = objectMapper.readTree(json);
-                if (node.has("error")) throw new IllegalStateException("Gemini stream error");
-                String reason = node.path("candidates").path(0).path("finishReason").asString("");
-                if (!reason.isEmpty()) {
-                    if (!"STOP".equals(reason)) throw new IllegalStateException("Incomplete Gemini answer");
-                    complete = true;
+                if (node.has("error")) {
+                    throw new IllegalStateException("Gemini stream error: " + node.path("error").path("message").asString("unknown"));
                 }
                 JsonNode candidateParts = node.path("candidates").path(0).path("content").path("parts");
-                if (!candidateParts.isArray()) {
-                    continue;
-                }
-                for (JsonNode part : candidateParts) {
-                    if (part.path("thought").asBoolean(false)) {
-                        continue;
+                if (candidateParts.isArray()) {
+                    for (JsonNode part : candidateParts) {
+                        if (part.path("thought").asBoolean(false)) {
+                            continue;
+                        }
+                        JsonNode text = part.path("text");
+                        if (text.isString() && !text.asString().isEmpty()) {
+                            full.append(text.asString());
+                            onChunk.accept(text.asString());
+                        }
                     }
-                    JsonNode text = part.path("text");
-                    if (text.isString() && !text.asString().isEmpty()) {
-                        full.append(text.asString());
-                        onChunk.accept(text.asString());
+                }
+                String reason = node.path("candidates").path(0).path("finishReason").asString("");
+                if (!reason.isEmpty()) {
+                    if ("STOP".equals(reason) || "MAX_TOKENS".equals(reason)) {
+                        complete = true;
+                    } else {
+                        log.warn("Gemini stream ended with finishReason={}", reason);
+                        if (!full.isEmpty()) {
+                            complete = true;
+                        } else {
+                            throw new IllegalStateException("Incomplete Gemini answer: " + reason);
+                        }
                     }
                 }
             }
         }
         control.check();
-        if (!complete) throw new IllegalStateException("Gemini ended without a completion event");
+        if (!complete && full.isEmpty()) throw new IllegalStateException("Gemini ended without a completion event");
         String result = full.toString().trim();
         return result.isEmpty() ? null : result;
     }
