@@ -15,13 +15,26 @@ import rupp.co.weather.features.auth.dto.AuthResponseDto;
 import rupp.co.weather.features.auth.dto.FavoriteLocationRequestDto;
 import rupp.co.weather.features.auth.dto.LoginRequestDto;
 import rupp.co.weather.features.auth.dto.RegisterRequestDto;
+import rupp.co.weather.features.auth.dto.TelegramLoginRequestDto;
 import rupp.co.weather.features.auth.repository.FavoriteLocationRepository;
 import rupp.co.weather.features.auth.repository.UserRepository;
 import rupp.co.weather.features.billing.domain.SubscriptionPlan;
 import rupp.co.weather.features.billing.service.BillingService;
+import rupp.co.weather.features.notification.client.TelegramBotClient;
+import rupp.co.weather.features.notification.config.TelegramProperties;
+import rupp.co.weather.features.notification.dto.SubscriptionRequestDto;
+import rupp.co.weather.features.notification.service.NotificationService;
 
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.TreeMap;
+import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -32,6 +45,9 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final BillingService billingService;
+    private final TelegramProperties telegramProperties;
+    private final NotificationService notificationService;
+    private final TelegramBotClient telegramBotClient;
 
     @Value("${app.security.auto-promote-first-admin:false}")
     private boolean autoPromoteFirstAdmin;
@@ -87,6 +103,120 @@ public class AuthService {
         String subject = user.getEmail() != null ? user.getEmail() : user.getPhone();
         String token = jwtService.generateToken(user.getId(), subject, user.getRole());
         return toAuthResponse(user, token);
+    }
+
+    @Transactional
+    public AuthResponseDto telegramLogin(TelegramLoginRequestDto req) {
+        String botToken = telegramProperties.getBotToken();
+        if (botToken == null || botToken.isBlank()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Telegram login is not configured on the server");
+        }
+        verifyTelegramSignature(req, botToken.trim());
+
+        String chatId = String.valueOf(req.id());
+        String lang = (req.preferredLang() == null || req.preferredLang().isBlank())
+                ? "km" : req.preferredLang().trim().toLowerCase();
+        if (!lang.equals("km") && !lang.equals("en")) {
+            lang = "km";
+        }
+
+        String displayName = buildTelegramName(req);
+        boolean isNewUser = false;
+        User user = userRepository.findByTelegramChatId(chatId).orElse(null);
+        if (user == null) {
+            isNewUser = true;
+            String role = (autoPromoteFirstAdmin && userRepository.count() == 0) ? "ROLE_ADMIN" : "ROLE_USER";
+            user = userRepository.save(User.builder()
+                    .fullName(displayName)
+                    .passwordHash(passwordEncoder.encode("tg-" + UUID.randomUUID()))
+                    .role(role)
+                    .preferredLang(lang)
+                    .telegramChatId(chatId)
+                    .createdAt(OffsetDateTime.now())
+                    .build());
+        } else if (user.getFullName() == null || user.getFullName().isBlank()) {
+            user.setFullName(displayName);
+            user = userRepository.save(user);
+        }
+
+        // Automatically subscribe to Telegram weather alerts if a location was sent and not already subscribed
+        String loc = DataCleaner.normalizeAdminCode(req.locationCode());
+        if (loc != null) {
+            final Long uid = user.getId();
+            boolean alreadySubscribed = notificationService.listActiveSubscriptions(uid, false).stream()
+                    .anyMatch(s -> "TELEGRAM".equalsIgnoreCase(s.getChannel())
+                            && chatId.equals(s.getTarget())
+                            && loc.equals(s.getLocationCode()));
+            if (!alreadySubscribed) {
+                try {
+                    notificationService.subscribe(uid, new SubscriptionRequestDto(loc, "TELEGRAM", chatId, lang));
+                } catch (Exception ignored) {
+                    // Do not fail login if auto-subscription cannot be created
+                }
+            }
+        }
+
+        if (isNewUser) {
+            try {
+                String welcome = "km".equals(lang)
+                        ? "សូមស្វាគមន៍ " + displayName + "! គណនី Cambodia Weather របស់អ្នកត្រូវបានភ្ជាប់ជាមួយ Telegram ដោយជោគជ័យ ហើយអ្នកនឹងទទួលបានការព្រមានអាកាសធាតុស្វ័យប្រវត្តិ។"
+                        : "Welcome " + displayName + "! Your Cambodia Weather account is connected with Telegram and automatic weather alerts are enabled.";
+                telegramBotClient.sendMessage(chatId, welcome);
+            } catch (Exception ignored) {
+                // Welcome message is best-effort
+            }
+        }
+
+        String subject = user.getEmail() != null ? user.getEmail() : ("tg:" + chatId);
+        String token = jwtService.generateToken(user.getId(), subject, user.getRole());
+        return toAuthResponse(user, token);
+    }
+
+    private void verifyTelegramSignature(TelegramLoginRequestDto req, String botToken) {
+        long nowSeconds = Instant.now().getEpochSecond();
+        if (req.authDate() == null || Math.abs(nowSeconds - req.authDate()) > 86400) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Telegram login session expired. Please try again.");
+        }
+
+        TreeMap<String, String> fields = new TreeMap<>();
+        fields.put("auth_date", String.valueOf(req.authDate()));
+        fields.put("id", String.valueOf(req.id()));
+        if (req.firstName() != null && !req.firstName().isBlank()) fields.put("first_name", req.firstName());
+        if (req.lastName() != null && !req.lastName().isBlank()) fields.put("last_name", req.lastName());
+        if (req.username() != null && !req.username().isBlank()) fields.put("username", req.username());
+        if (req.photoUrl() != null && !req.photoUrl().isBlank()) fields.put("photo_url", req.photoUrl());
+
+        String dataCheckString = fields.entrySet().stream()
+                .map(e -> e.getKey() + "=" + e.getValue())
+                .reduce((a, b) -> a + "\n" + b)
+                .orElse("");
+
+        try {
+            MessageDigest sha256 = MessageDigest.getInstance("SHA-256");
+            byte[] secretKey = sha256.digest(botToken.getBytes(StandardCharsets.UTF_8));
+            Mac hmac = Mac.getInstance("HmacSHA256");
+            hmac.init(new SecretKeySpec(secretKey, "HmacSHA256"));
+            byte[] calculated = hmac.doFinal(dataCheckString.getBytes(StandardCharsets.UTF_8));
+            String expectedHex = HexFormat.of().formatHex(calculated);
+            byte[] expectedBytes = expectedHex.getBytes(StandardCharsets.UTF_8);
+            byte[] actualBytes = req.hash().trim().toLowerCase().getBytes(StandardCharsets.UTF_8);
+            if (!MessageDigest.isEqual(expectedBytes, actualBytes)) {
+                throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid Telegram authentication signature");
+            }
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (Exception ex) {
+            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to verify Telegram login signature");
+        }
+    }
+
+    private String buildTelegramName(TelegramLoginRequestDto req) {
+        String first = req.firstName() != null ? req.firstName().trim() : "";
+        String last = req.lastName() != null ? req.lastName().trim() : "";
+        String joined = (first + " " + last).trim();
+        if (!joined.isBlank()) return joined;
+        if (req.username() != null && !req.username().isBlank()) return "@" + req.username().trim();
+        return "Telegram User " + req.id();
     }
 
     public AuthResponseDto getProfile(Long userId) {

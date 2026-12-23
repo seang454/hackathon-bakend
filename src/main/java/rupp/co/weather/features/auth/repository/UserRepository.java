@@ -10,4 +10,6 @@ public interface UserRepository extends JpaRepository<User, Long> {
     Optional<User> findByEmailIgnoreCase(String email);
 
     Optional<User> findByPhone(String phone);
+
+    Optional<User> findByTelegramChatId(String telegramChatId);
 }

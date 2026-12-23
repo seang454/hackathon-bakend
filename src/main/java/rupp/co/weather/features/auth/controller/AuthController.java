@@ -17,6 +17,7 @@ import rupp.co.weather.features.auth.dto.AuthResponseDto;
 import rupp.co.weather.features.auth.dto.FavoriteLocationRequestDto;
 import rupp.co.weather.features.auth.dto.LoginRequestDto;
 import rupp.co.weather.features.auth.dto.RegisterRequestDto;
+import rupp.co.weather.features.auth.dto.TelegramLoginRequestDto;
 import rupp.co.weather.features.auth.service.AuthService;
 import rupp.co.weather.features.auth.service.JwtService;
 
@@ -40,6 +41,12 @@ public class AuthController {
     @Operation(summary = "Login with email or phone + password to receive a JWT Bearer token")
     public AuthResponseDto login(@Valid @RequestBody LoginRequestDto request) {
         return authService.login(request);
+    }
+
+    @PostMapping("/telegram")
+    @Operation(summary = "Login or register via Telegram Login Widget (verifies HMAC-SHA256 signature & auto-subscribes alerts)")
+    public AuthResponseDto telegramLogin(@Valid @RequestBody TelegramLoginRequestDto request) {
+        return authService.telegramLogin(request);
     }
 
     @GetMapping("/me")

@@ -64,7 +64,7 @@ public class SecurityConfig {
                                 "/api/v1/alerts/flood-risk", "/api/v1/billing/plans",
                                 "/api/v1/ai/sources/**").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/auth/register",
-                                "/api/v1/auth/login", "/api/v1/ai/ask", "/api/v1/ai/ask-stream").permitAll()
+                                "/api/v1/auth/login", "/api/v1/auth/telegram", "/api/v1/ai/ask", "/api/v1/ai/ask-stream").permitAll()
                         .anyRequest().denyAll()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
