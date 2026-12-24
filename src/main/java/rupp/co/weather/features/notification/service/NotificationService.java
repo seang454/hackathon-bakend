@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.util.HtmlUtils;
 import rupp.co.weather.common.cleaning.DataCleaner;
 import rupp.co.weather.common.exceptions.ApiException;
+import rupp.co.weather.features.auth.domain.User;
+import rupp.co.weather.features.auth.repository.UserRepository;
 import rupp.co.weather.features.notification.client.TelegramBotClient;
 import rupp.co.weather.features.notification.config.MailNotificationProperties;
 import rupp.co.weather.features.notification.domain.NotificationLog;
@@ -41,6 +43,7 @@ public class NotificationService {
 
     private final NotificationSubscriptionRepository subscriptionRepository;
     private final NotificationLogRepository logRepository;
+    private final UserRepository userRepository;
     private final TelegramBotClient telegramBotClient;
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final MailNotificationProperties mailProperties;
@@ -57,15 +60,76 @@ public class NotificationService {
         }
         String lang = (req.language() == null || req.language().isBlank()) ? "km" : req.language().trim().toLowerCase();
 
-        validateTarget(channel, req.target().trim());
+        String target = "EMAIL".equals(channel) ? req.target().trim().toLowerCase() : req.target().trim();
+        validateTarget(channel, target);
         if (!lang.equals("km") && !lang.equals("en")) {
             throw ApiException.badRequest("Language must be km or en");
         }
+
+        // Enforce strictly 1 Email and 1 Telegram per user account, and no cross-account sharing
+        if (userId != null) {
+            User user = userRepository.findById(userId).orElse(null);
+            if ("EMAIL".equals(channel)) {
+                if (user != null && user.getEmail() != null && !user.getEmail().isBlank()
+                        && !user.getEmail().equalsIgnoreCase(target)) {
+                    throw new ApiException(HttpStatus.CONFLICT,
+                            "Only one email address is allowed per account. Please use your linked email.");
+                }
+                var emailOwner = userRepository.findByEmailIgnoreCase(target);
+                if (emailOwner.isPresent() && !emailOwner.get().getId().equals(userId)) {
+                    throw new ApiException(HttpStatus.CONFLICT,
+                            "This email address is already linked to another account.");
+                }
+                if (subscriptionRepository.existsByChannelAndTargetIgnoreCaseAndActiveTrueAndUserIdNot(channel, target, userId)) {
+                    throw new ApiException(HttpStatus.CONFLICT,
+                            "This email address is already linked to another account.");
+                }
+                if (user != null && (user.getEmail() == null || user.getEmail().isBlank())) {
+                    user.setEmail(target);
+                    userRepository.save(user);
+                }
+            } else {
+                if (user != null && user.getTelegramChatId() != null && !user.getTelegramChatId().isBlank()
+                        && !user.getTelegramChatId().equals(target)) {
+                    throw new ApiException(HttpStatus.CONFLICT,
+                            "Only one Telegram account is allowed per account. Please use your linked Telegram.");
+                }
+                var tgOwner = userRepository.findByTelegramChatId(target);
+                if (tgOwner.isPresent() && !tgOwner.get().getId().equals(userId)) {
+                    throw new ApiException(HttpStatus.CONFLICT,
+                            "This Telegram account is already linked to another user.");
+                }
+                if (subscriptionRepository.existsByChannelAndTargetIgnoreCaseAndActiveTrueAndUserIdNot(channel, target, userId)) {
+                    throw new ApiException(HttpStatus.CONFLICT,
+                            "This Telegram account is already linked to another user.");
+                }
+                if (user != null && (user.getTelegramChatId() == null || user.getTelegramChatId().isBlank())) {
+                    user.setTelegramChatId(target);
+                    userRepository.save(user);
+                }
+            }
+
+            List<NotificationSubscription> existingSubs = subscriptionRepository.findByUserIdAndActiveTrueOrderByCreatedAtDesc(userId);
+            for (NotificationSubscription existing : existingSubs) {
+                if (channel.equalsIgnoreCase(existing.getChannel())) {
+                    if (!existing.getTarget().equalsIgnoreCase(target)) {
+                        throw new ApiException(HttpStatus.CONFLICT,
+                                "EMAIL".equals(channel)
+                                        ? "Only one email address is allowed per account."
+                                        : "Only one Telegram account is allowed per account.");
+                    }
+                    if (code.equals(existing.getLocationCode())) {
+                        return existing;
+                    }
+                }
+            }
+        }
+
         NotificationSubscription saved = subscriptionRepository.save(NotificationSubscription.builder()
                 .userId(userId)
                 .locationCode(code)
                 .channel(channel)
-                .target(req.target().trim())
+                .target(target)
                 .language(lang)
                 .active(true)
                 .createdAt(OffsetDateTime.now())

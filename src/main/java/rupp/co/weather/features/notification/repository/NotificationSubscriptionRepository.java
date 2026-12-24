@@ -12,4 +12,6 @@ public interface NotificationSubscriptionRepository extends JpaRepository<Notifi
     List<NotificationSubscription> findByUserIdAndActiveTrueOrderByCreatedAtDesc(Long userId);
 
     List<NotificationSubscription> findByActiveTrueOrderByCreatedAtDesc();
+
+    boolean existsByChannelAndTargetIgnoreCaseAndActiveTrueAndUserIdNot(String channel, String target, Long userId);
 }
