@@ -1,5 +1,6 @@
 package rupp.co.weather.features.alerts.domain;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -77,4 +78,77 @@ public class WeatherAlert {
 
     @Column(nullable = false)
     private boolean active;
+
+    @Builder.Default
+    @Column(nullable = false, length = 16)
+    private String lifecycle = "ACTIVE"; // AlertLifecycle
+
+    @Column(name = "alert_type", length = 24)
+    private String alertType;
+
+    @JsonIgnore
+    @Column(name = "user_id")
+    private Long userId;
+
+    @Column(name = "crop_code", length = 32)
+    private String cropCode;
+
+    @Column(name = "resolved_at")
+    private OffsetDateTime resolvedAt;
+
+    @Column(name = "resolution_reason", length = 64)
+    private String resolutionReason;
+
+    @Column(length = 80)
+    private String provider;
+
+    @Column(name = "evidence_kind", length = 24)
+    private String evidenceKind;
+
+    @Column(name = "evidence_scope", length = 24)
+    private String evidenceScope;
+
+    @Column(length = 16)
+    private String unit;
+
+    @Column(name = "period_minutes")
+    private Integer periodMinutes;
+
+    @Column(name = "observed_at")
+    private OffsetDateTime observedAt;
+
+    @Column(name = "issued_at")
+    private OffsetDateTime issuedAt;
+
+    @Column(name = "valid_from")
+    private OffsetDateTime validFrom;
+
+    @Column(name = "valid_to")
+    private OffsetDateTime validTo;
+
+    @Column(name = "retrieved_at")
+    private OffsetDateTime retrievedAt;
+
+    @Column(name = "expires_at")
+    private OffsetDateTime expiresAt;
+
+    @Column(length = 16)
+    private String verification;
+
+    @Column(length = 16)
+    private String corroboration;
+
+    @Column(name = "rule_version", length = 24)
+    private String ruleVersion;
+
+    @Column(name = "location_name_en")
+    private String locationNameEn;
+
+    @Column(name = "location_name_kh")
+    private String locationNameKh;
+
+    /** The validated evidence, checked again immediately before every external send. */
+    @JsonIgnore
+    @Column(name = "evidence_json")
+    private String evidenceJson;
 }

@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import rupp.co.weather.common.cleaning.DataCleaner;
 import rupp.co.weather.common.exceptions.ApiException;
+import rupp.co.weather.features.alerts.safety.AlertSeverityPolicy.UvCategory;
 import rupp.co.weather.features.location.config.DataEfLocationProperties;
 import rupp.co.weather.features.location.domain.Province;
 import rupp.co.weather.features.location.dto.LocationSearchResultDto;
@@ -96,7 +97,9 @@ public class WeatherService {
         if (aqi != null && !ForecastQuality.fresh(aqi.getFetchedAt())) aqi = null;
         if (uvSnap != null && !ForecastQuality.fresh(uvSnap.getFetchedAt())) uvSnap = null;
         Double uvValue = uvSnap != null && uvSnap.getUv() != null ? uvSnap.getUv() : snapshot.getUv();
-        boolean stale = !ForecastQuality.fresh(snapshot.getFetchedAt());
+        // Recently downloaded is not recently observed: the provider's own timestamp must be fresh as well.
+        boolean stale = !ForecastQuality.fresh(snapshot.getFetchedAt())
+                || !ForecastQuality.fresh(ForecastQuality.providerTime(snapshot.getLastUpdated()));
 
         CurrentWeatherDto.AqiSummary aqiSummary = aqi == null ? null : new CurrentWeatherDto.AqiSummary(
                 aqi.getPm25(), aqi.getPm10(), aqi.getCo(), aqi.getNo2(),
@@ -263,7 +266,7 @@ public class WeatherService {
         String heatLevel = feels == null ? "UNKNOWN" : "NORMAL";
         if (feels != null && feels >= 38.0) {
             heatLevel = "DANGEROUS";
-            adviceEn.add("Extreme heat (" + feels + "°C feels-like): avoid strenuous outdoor farm work between 11:00 and 15:00 and hydrate often.");
+            adviceEn.add("Very hot (" + feels + "°C feels-like): avoid strenuous outdoor farm work between 11:00 and 15:00 and hydrate often.");
             adviceKh.add("អាកាសធាតុក្តៅខ្លាំង (" + feels + "°C)៖ សូមជៀសវាងការងារក្រៅផ្ទះចន្លោះម៉ោង ១១:០០ ដល់ ១៥:០០ និងពិសាទឹកឱ្យបានច្រើន។");
         } else if (feels != null && feels >= 34.0) {
             heatLevel = "CAUTION";
@@ -271,26 +274,13 @@ public class WeatherService {
             adviceKh.add("អាកាសធាតុក្តៅ (" + feels + "°C)៖ សូមសម្រាកក្នុងម្លប់ និងពិសាទឹកឱ្យបានគ្រប់គ្រាន់។");
         }
 
-        String uvLevel = uv == null ? "UNKNOWN" : "LOW";
+        String uvLevel = uv == null ? "UNKNOWN" : UvCategory.of(uv).name();
         if (uv != null && uv >= 8.0) {
-            uvLevel = "VERY_HIGH";
             adviceEn.add("Very high UV (" + uv + "): wear a hat, long sleeves, and sun protection outdoors.");
             adviceKh.add("កាំរស្មី UV ខ្ពស់ខ្លាំង (" + uv + ")៖ សូមពាក់មួក អាវដៃវែង និងការពារកម្តៅថ្ងៃ។");
         } else if (uv != null && uv >= 6.0) {
-            uvLevel = "HIGH";
             adviceEn.add("High UV (" + uv + "): limit direct midday sun exposure.");
             adviceKh.add("កាំរស្មី UV ខ្ពស់ (" + uv + ")៖ សូមកាត់បន្ថយការត្រូវកម្តៅថ្ងៃពេលថ្ងៃត្រង់។");
-        }
-
-        String aqiLevel = pm25 == null ? "UNKNOWN" : "GOOD";
-        if (pm25 != null && pm25 >= 55.5) {
-            aqiLevel = "UNHEALTHY";
-            adviceEn.add("Unhealthy air quality (PM2.5: " + pm25 + " µg/m³): wear a mask outdoors and limit prolonged exposure.");
-            adviceKh.add("គុណភាពខ្យល់មិនល្អ (PM2.5: " + pm25 + " µg/m³)៖ សូមពាក់ម៉ាសពេលចេញក្រៅ។");
-        } else if (pm25 != null && pm25 >= 35.5) {
-            aqiLevel = "MODERATE";
-            adviceEn.add("Sensitive groups should reduce prolonged outdoor activity (PM2.5: " + pm25 + " µg/m³).");
-            adviceKh.add("ក្រុមមនុស្សងាយរងគ្រោះគួរកាត់បន្ថយសកម្មភាពក្រៅផ្ទះយូរ (PM2.5: " + pm25 + " µg/m³)។");
         }
 
         if (feels == null || uv == null || pm25 == null) {
@@ -300,6 +290,13 @@ public class WeatherService {
         if (adviceEn.isEmpty()) {
             adviceEn.add("Conditions are generally comfortable for outdoor activities and fieldwork.");
             adviceKh.add("អាកាសធាតុល្អប្រសើរសម្រាប់សកម្មភាពក្រៅផ្ទះ និងការងារកសិកម្ម។");
+        }
+
+        // PM2.5 health categories are defined for 24-hour averages. One reading gets a number, not a category.
+        String aqiLevel = "UNKNOWN";
+        if (pm25 != null) {
+            adviceEn.add("PM2.5: " + pm25 + " µg/m³ in the latest data. Health categories need a 24-hour average, so none is given.");
+            adviceKh.add("PM2.5៖ " + pm25 + " µg/m³ តាមទិន្នន័យចុងក្រោយ។ កម្រិតសុខភាពត្រូវការមធ្យម 24 ម៉ោង ដូច្នេះមិនមានការចាត់ថ្នាក់ទេ។");
         }
 
         return new HealthGuideDto(
@@ -321,7 +318,7 @@ public class WeatherService {
     public MarineSafetyDto getMarineSafety(String code) {
         LocationSearchResultDto loc = locationService.getByCode(code);
         requireCoordinates(loc);
-        JsonNode marine = openMeteoClient.getMarine(loc.lat(), loc.lng());
+        JsonNode marine = stamped(openMeteoClient.getMarine(loc.lat(), loc.lng()));
         JsonNode hourly = marine == null ? null : marine.path("hourly");
         int start = ForecastQuality.currentHour(hourly);
         Double currentWave = null;
@@ -331,6 +328,7 @@ public class WeatherService {
             for (int i = start; i < start + 24; i++) {
                 Double wave = ForecastQuality.value(hourly.get("wave_height"), i);
                 if (wave == null || wave < 0) {
+                    currentWave = null;
                     max24h = null;
                     break;
                 }
@@ -354,14 +352,22 @@ public class WeatherService {
     public JsonNode getLocalAirQuality(String code) {
         LocationSearchResultDto loc = locationService.getByCode(code);
         requireCoordinates(loc);
-        return openMeteoClient.getAirQuality(loc.lat(), loc.lng());
+        return stamped(openMeteoClient.getAirQuality(loc.lat(), loc.lng()));
     }
 
     @Cacheable(value = "floodByCode", key = "#code + ':' + T(java.time.Instant).now().getEpochSecond() / 3600L")
     public JsonNode getFloodForecast(String code) {
         LocationSearchResultDto loc = locationService.getByCode(code);
         requireCoordinates(loc);
-        return openMeteoClient.getFlood(loc.lat(), loc.lng());
+        return stamped(openMeteoClient.getFlood(loc.lat(), loc.lng()));
+    }
+
+    /** Cached payloads carry their download time, so an alert can tell how old they really are. */
+    private static JsonNode stamped(JsonNode payload) {
+        if (payload instanceof tools.jackson.databind.node.ObjectNode object && !object.has("retrievedAt")) {
+            object.put("retrievedAt", OffsetDateTime.now().toString());
+        }
+        return payload;
     }
 
     public JsonNode getHistoricalArchive(String code, String startDate, String endDate) {

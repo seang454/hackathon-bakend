@@ -18,6 +18,24 @@ public final class ForecastQuality {
         return time != null && time.isAfter(now.minusHours(2)) && !time.isAfter(now.plusMinutes(5));
     }
 
+    private static final java.time.format.DateTimeFormatter PROVIDER_TIME =
+            java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd H:mm[:ss]");
+
+    /**
+     * Parses DataEF last_updated. DataEF relays WeatherAPI.com, which documents the field as the local time of
+     * the place, so a value without an offset is Cambodia time. Returns null when it cannot be read.
+     */
+    public static OffsetDateTime providerTime(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String text = raw.trim();
+        try {
+            if (text.matches(".*T.*(Z|[+-]\\d{2}:?\\d{2})$")) return OffsetDateTime.parse(text);
+            return LocalDateTime.parse(text.replace('T', ' '), PROVIDER_TIME).atZone(CAMBODIA).toOffsetDateTime();
+        } catch (java.time.format.DateTimeParseException unreadable) {
+            return null;
+        }
+    }
+
     public static boolean usable(ForecastDto forecast) {
         return forecast != null && !forecast.stale() && fresh(forecast.fetchedAt())
                 && forecast.forecast() != null && forecast.forecast().isObject();

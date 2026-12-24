@@ -4,6 +4,7 @@ public record IrrigationAdviceDto(
         String action,
         Double todayEt0Mm,
         Double next24hRainMm,
+        Double todayRainMm,
         Double rootSoilMoisture,
         String adviceEn,
         String adviceKh

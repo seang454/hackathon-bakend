@@ -67,4 +67,6 @@ dependencies {
 tasks.named('test') {
     jvmArgs "-javaagent:${configurations.mockitoAgent.singleFile}"
 	useJUnitPlatform()
+	// The container tests and the unit tests are independent, so run them side by side.
+	maxParallelForks = 2
 }

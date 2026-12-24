@@ -13,8 +13,7 @@ public interface NotificationLogRepository extends JpaRepository<NotificationLog
 
     @Query("""
             SELECT l FROM NotificationLog l
-            JOIN NotificationSubscription s ON s.id = l.subscriptionId
-            WHERE s.userId = :userId AND s.active = true
+            WHERE l.userId = :userId AND l.eventType <> 'LEGACY'
             ORDER BY l.sentAt DESC
             """)
     List<NotificationLog> findRecentForUser(Long userId, Pageable page);

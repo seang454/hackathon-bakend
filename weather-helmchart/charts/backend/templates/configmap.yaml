@@ -25,6 +25,13 @@ data:
   MINIO_BUCKET: {{ .Values.global.minio.bucket | quote }}
   MINIO_SYNC_CRON: {{ .Values.config.minioSyncCron | quote }}
 
+  ALERTS_EVALUATION_ENABLED: {{ .Values.config.alertsEvaluationEnabled | quote }}
+  ALERTS_DELIVERY_ENABLED: {{ .Values.config.alertsDeliveryEnabled | quote }}
+  ALERTS_DISABLED_METRICS: {{ .Values.config.alertsDisabledMetrics | default "" | quote }}
+  ALERTS_FLOOD_ENABLED: {{ .Values.config.alertsFloodEnabled | default "false" | quote }}
+  ALERTS_EMERGENCY_BYPASS_ENABLED: {{ .Values.config.alertsEmergencyBypassEnabled | default "false" | quote }}
+  ALERTS_AI_CONTENT_ENABLED: {{ .Values.config.alertsAiContentEnabled | default "false" | quote }}
+
   TELEGRAM_ENABLED: {{ .Values.config.telegramEnabled | quote }}
   MAIL_ENABLED: {{ .Values.config.mailEnabled | quote }}
   MAIL_HOST: {{ .Values.config.mailHost | quote }}
