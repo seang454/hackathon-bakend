@@ -67,6 +67,7 @@ public final class Fixtures {
         fill(root, "daily", "precipitation_probability_max", 5, 7);
         fill(root, "daily", "wind_gusts_10m_max", 22, 7);
         fill(root, "daily", "et0_fao_evapotranspiration", 2, 7);
+        fill(root, "daily", "daylight_duration", 42_000, 7);
         return root;
     }
 

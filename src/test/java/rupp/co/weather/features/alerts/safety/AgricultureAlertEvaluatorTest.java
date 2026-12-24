@@ -2,6 +2,8 @@ package rupp.co.weather.features.alerts.safety;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import rupp.co.weather.features.agriculture.repository.CropProfileRepository;
 import rupp.co.weather.features.agriculture.service.AgricultureAdvisoryService;
 import rupp.co.weather.features.alerts.safety.HazardSignal.State;
@@ -11,7 +13,10 @@ import rupp.co.weather.features.weather.service.WeatherService;
 import tools.jackson.databind.node.ArrayNode;
 import tools.jackson.databind.node.ObjectNode;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.OffsetDateTime;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -20,6 +25,7 @@ import static rupp.co.weather.features.alerts.safety.Fixtures.*;
 import static rupp.co.weather.features.weather.service.ForecastQuality.CAMBODIA;
 
 class AgricultureAlertEvaluatorTest {
+    private static final LocalDate DAY = LocalDate.of(2026, 6, 10);
     private final WeatherService weather = mock(WeatherService.class);
     private final CropProfileRepository crops = mock(CropProfileRepository.class);
     private final AlertSafetyProperties properties = new AlertSafetyProperties();
@@ -73,18 +79,41 @@ class AgricultureAlertEvaluatorTest {
         assertEquals(State.UNKNOWN, evaluator.spraying(TUEK_LAK, RICE).state());
     }
 
-    // 35
-    @Test void dryingUsesTodayAndNeverTomorrow() {
-        fill(day, "daily", "precipitation_probability_max", 90, 7);
-        fill(day, "daily", "precipitation_sum", 12, 7);
-        fill(day, "hourly", "precipitation_probability", 90, 168);
-        var today = evaluator.drying(TUEK_LAK, RICE);
-        // After drying hours, advice about today has expired and nothing may be raised.
-        boolean dryingHours = LocalTime.now(CAMBODIA).isBefore(LocalTime.of(16, 0));
-        assertEquals(dryingHours ? State.TRIGGERED : State.UNKNOWN, today.state());
-        if (dryingHours) assertEquals(java.time.LocalDate.now(CAMBODIA), today.evidence().validFrom().atZoneSameInstant(CAMBODIA).toLocalDate());
-        ((ArrayNode) day.get("daily").get("precipitation_probability_max")).setNull(0);
-        assertEquals(State.UNKNOWN, evaluator.drying(TUEK_LAK, RICE).state());
+    // 35: the clock is fixed, so the answer never depends on when the tests run.
+    @ParameterizedTest
+    @CsvSource({"00:30, TRIGGERED", "12:00, TRIGGERED", "15:59, TRIGGERED", "17:00, UNKNOWN"})
+    void dryingUsesTodayAndExpiresAfterDryingHours(LocalTime time, State expected) {
+        at(time, () -> {
+            ObjectNode wet = wetDay();
+            var today = evaluator.drying(TUEK_LAK, RICE);
+            assertEquals(expected, today.state());
+            if (expected == State.TRIGGERED) {
+                assertEquals(DAY, today.evidence().validFrom().atZoneSameInstant(CAMBODIA).toLocalDate());
+            }
+            // Without a value for today, tomorrow's value must not be used instead.
+            ((ArrayNode) wet.get("daily").get("precipitation_probability_max")).setNull(0);
+            assertEquals(State.UNKNOWN, evaluator.drying(TUEK_LAK, RICE).state());
+        });
+    }
+
+    private ObjectNode wetDay() {
+        ObjectNode wet = dryDay();
+        fill(wet, "daily", "precipitation_probability_max", 90, 7);
+        fill(wet, "daily", "precipitation_sum", 12, 7);
+        fill(wet, "hourly", "precipitation_probability", 90, 168);
+        var forecast = forecast(TUEK_LAK, wet);
+        when(weather.getForecast("120404")).thenReturn(forecast);
+        return wet;
+    }
+
+    /** Runs the body as if it were this Cambodia time. Every java.time "now" call reads one of these clocks. */
+    private static void at(LocalTime time, Runnable body) {
+        Clock fixed = Clock.fixed(DAY.atTime(time).atZone(CAMBODIA).toInstant(), CAMBODIA);
+        try (var clock = mockStatic(Clock.class, call -> call.getMethod().getName().startsWith("system") ? fixed : call.callRealMethod())) {
+            assertEquals(DAY, LocalDate.now(CAMBODIA));
+            assertEquals(time, OffsetDateTime.now().toLocalTime());
+            body.run();
+        }
     }
 
     // 10
