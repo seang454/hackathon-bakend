@@ -78,4 +78,34 @@ class NotificationServiceTest {
                 service.subscribe(10L, new SubscriptionRequestDto("12", "TELEGRAM", "999999", "km")));
         assertEquals(HttpStatus.CONFLICT, tgErr.getStatus());
     }
+
+    @Test void unsubscribeSafelyUnlinksOnlyWhenAnotherLoginMethodExists() {
+        var subs = mock(NotificationSubscriptionRepository.class);
+        var logs = mock(NotificationLogRepository.class);
+        var users = mock(UserRepository.class);
+        var service = new NotificationService(subs, logs, users, mock(), mock(), mock(), mock());
+
+        // Account with BOTH email + telegram -> disconnecting Telegram unlinks telegramChatId
+        var tgSub = rupp.co.weather.features.notification.domain.NotificationSubscription.builder()
+                .id(1L).userId(20L).channel("TELEGRAM").target("170753").locationCode("12").active(true).build();
+        var dualUser = User.builder().id(20L).email("u@gmail.com").telegramChatId("170753").build();
+        when(subs.findById(1L)).thenReturn(Optional.of(tgSub));
+        when(subs.findByUserIdAndActiveTrueOrderByCreatedAtDesc(20L)).thenReturn(java.util.List.of());
+        when(users.findById(20L)).thenReturn(Optional.of(dualUser));
+
+        service.unsubscribe(20L, false, 1L);
+        assertNull(dualUser.getTelegramChatId());
+        assertEquals("u@gmail.com", dualUser.getEmail());
+
+        // Account with ONLY telegram (no email/phone) -> keeps telegramChatId so user isn't locked out
+        var tgOnlySub = rupp.co.weather.features.notification.domain.NotificationSubscription.builder()
+                .id(2L).userId(21L).channel("TELEGRAM").target("999111").locationCode("12").active(true).build();
+        var tgOnlyUser = User.builder().id(21L).telegramChatId("999111").build();
+        when(subs.findById(2L)).thenReturn(Optional.of(tgOnlySub));
+        when(subs.findByUserIdAndActiveTrueOrderByCreatedAtDesc(21L)).thenReturn(java.util.List.of());
+        when(users.findById(21L)).thenReturn(Optional.of(tgOnlyUser));
+
+        service.unsubscribe(21L, false, 2L);
+        assertEquals("999111", tgOnlyUser.getTelegramChatId());
+    }
 }

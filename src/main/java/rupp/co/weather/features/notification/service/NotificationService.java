@@ -197,6 +197,31 @@ public class NotificationService {
         }
         sub.setActive(false);
         subscriptionRepository.save(sub);
+
+        // If this user has no other active subscriptions for the same channel, safely unlink
+        // that identity from their account ONLY if they still have another login method.
+        Long ownerId = sub.getUserId();
+        if (ownerId != null) {
+            String channel = sub.getChannel();
+            boolean stillHasChannel = subscriptionRepository.findByUserIdAndActiveTrueOrderByCreatedAtDesc(ownerId)
+                    .stream()
+                    .anyMatch(s -> channel.equalsIgnoreCase(s.getChannel()));
+            if (!stillHasChannel) {
+                userRepository.findById(ownerId).ifPresent(user -> {
+                    boolean hasEmail = user.getEmail() != null && !user.getEmail().isBlank();
+                    boolean hasPhone = user.getPhone() != null && !user.getPhone().isBlank();
+                    boolean hasTg = user.getTelegramChatId() != null && !user.getTelegramChatId().isBlank();
+
+                    if ("TELEGRAM".equalsIgnoreCase(channel) && hasTg && (hasEmail || hasPhone)) {
+                        user.setTelegramChatId(null);
+                        userRepository.save(user);
+                    } else if ("EMAIL".equalsIgnoreCase(channel) && hasEmail && (hasTg || hasPhone)) {
+                        user.setEmail(null);
+                        userRepository.save(user);
+                    }
+                });
+            }
+        }
     }
 
     public List<NotificationLog> getRecentLogs(Long userId, boolean isAdmin) {
