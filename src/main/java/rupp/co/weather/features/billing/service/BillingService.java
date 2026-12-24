@@ -2,6 +2,7 @@ package rupp.co.weather.features.billing.service;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -17,6 +18,7 @@ import rupp.co.weather.features.billing.dto.PaymentStatusDto;
 import rupp.co.weather.features.billing.repository.PaymentTransactionRepository;
 import rupp.co.weather.features.billing.repository.SubscriptionPlanRepository;
 import rupp.co.weather.features.billing.repository.UserSubscriptionRepository;
+import rupp.co.weather.features.notification.service.NotificationService;
 import tools.jackson.databind.JsonNode;
 
 import java.time.OffsetDateTime;
@@ -34,6 +36,7 @@ public class BillingService {
     private final BakongClient bakongClient;
     private final BakongProperties bakongProperties;
     private final TransactionTemplate transactionTemplate;
+    private final ObjectProvider<NotificationService> notificationServiceProvider;
 
     public List<SubscriptionPlan> listPlans() {
         return planRepository.findByActiveTrueOrderByPriceUsdAsc();
@@ -162,6 +165,7 @@ public class BillingService {
     }
 
     private PaymentStatusDto activate(PaymentTransaction tx, String response) {
+        final SubscriptionPlan[] activatedPlan = new SubscriptionPlan[1];
         transactionTemplate.executeWithoutResult(status -> {
             OffsetDateTime now = OffsetDateTime.now();
             if (transactionRepository.markPaidIfPending(tx.getMd5(), tx.getUserId(), now, response) == 1) {
@@ -169,8 +173,20 @@ public class BillingService {
                 subscriptionRepository.save(UserSubscription.builder()
                         .userId(tx.getUserId()).planCode(plan.getCode()).status("ACTIVE")
                         .startsAt(now).expiresAt(now.plusDays(plan.getDurationDays())).createdAt(now).build());
+                activatedPlan[0] = plan;
             }
         });
+        if (activatedPlan[0] != null) {
+            NotificationService notifier = notificationServiceProvider.getIfAvailable();
+            if (notifier != null) {
+                notifier.notifyPlanActivated(
+                        tx.getUserId(),
+                        activatedPlan[0].getNameEn(),
+                        activatedPlan[0].getNameKh(),
+                        activatedPlan[0].getAiDailyLimit()
+                );
+            }
+        }
         return reload(tx);
     }
 

@@ -10,9 +10,9 @@ import java.util.List;
 public interface WeatherAlertRepository extends JpaRepository<WeatherAlert, Long> {
 
     @Query("""
-            SELECT a FROM WeatherAlert a JOIN AlertRule r ON r.id = a.ruleId
-            WHERE a.active = true AND r.active = true AND a.triggeredAt > :since
-              AND (r.userId IS NULL OR r.userId = :userId)
+            SELECT a FROM WeatherAlert a LEFT JOIN AlertRule r ON r.id = a.ruleId
+            WHERE a.active = true AND a.triggeredAt > :since
+              AND (a.ruleId IS NULL OR (r.active = true AND (r.userId IS NULL OR r.userId = :userId)))
               AND (:code IS NULL OR a.locationCode = :code)
             ORDER BY a.triggeredAt DESC
             """)

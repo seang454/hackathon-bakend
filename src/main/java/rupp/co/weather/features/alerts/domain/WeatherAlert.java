@@ -50,6 +50,28 @@ public class WeatherAlert {
     @Column(name = "message_kh", nullable = false)
     private String messageKh;
 
+    @Column(name = "happening_kh")
+    private String happeningKh;
+
+    @Column(name = "happening_en")
+    private String happeningEn;
+
+    @Column(name = "impact_kh")
+    private String impactKh;
+
+    @Column(name = "impact_en")
+    private String impactEn;
+
+    @Column(name = "solution_kh")
+    private String solutionKh;
+
+    @Column(name = "solution_en")
+    private String solutionEn;
+
+    @Builder.Default
+    @Column(name = "ai_analyzed", nullable = false)
+    private boolean aiAnalyzed = false;
+
     @Column(name = "triggered_at", nullable = false)
     private OffsetDateTime triggeredAt;
 

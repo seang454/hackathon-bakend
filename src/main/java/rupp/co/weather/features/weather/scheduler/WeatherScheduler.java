@@ -22,8 +22,15 @@ public class WeatherScheduler {
     @Scheduled(cron = "${app.dataef.weather-sync-cron:0 */30 * * * *}", zone = "Asia/Phnom_Penh")
     public void syncWeather() {
         weatherService.syncAllProvincesWeather();
-        int alerts = alertService.evaluateAllRules().size();
-        log.info("Evaluated alert rules after weather sync: {} alert(s) triggered", alerts);
+        int ruleAlerts = alertService.evaluateAllRules().size();
+        int subAlerts = alertService.evaluateSubscribedLocations().size();
+        log.info("Evaluated alerts after weather sync: {} rule alert(s), {} subscribed-location alert(s)", ruleAlerts, subAlerts);
+    }
+
+    @Scheduled(cron = "${app.alerts.morning-briefing-cron:0 30 6 * * *}", zone = "Asia/Phnom_Penh")
+    public void morningBriefing() {
+        int sent = alertService.sendDailyMorningBriefings();
+        log.info("Dispatched {} PRO/BUSINESS morning briefing(s)", sent);
     }
 
     @Scheduled(cron = "${app.dataef.aqi-sync-cron:0 5 * * * *}", zone = "Asia/Phnom_Penh")
