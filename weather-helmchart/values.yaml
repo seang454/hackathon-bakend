@@ -191,7 +191,7 @@ backend:
     minioEnabled: "true"
     minioSyncCron: "0 */15 * * * *"
     alertsEvaluationEnabled: "true"
-    alertsDeliveryEnabled: "true"
+    alertsDeliveryEnabled: "false"
     alertsDisabledMetrics: ""
     alertsFloodEnabled: "false"
     alertsEmergencyBypassEnabled: "false"
