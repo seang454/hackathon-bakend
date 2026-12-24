@@ -4,6 +4,7 @@ import jakarta.mail.internet.MimeMessage;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -199,8 +200,14 @@ public class NotificationService {
         subscriptionRepository.save(sub);
     }
 
-    public List<NotificationLog> getRecentLogs() {
-        return logRepository.findTop50ByOrderBySentAtDesc();
+    public List<NotificationLog> getRecentLogs(Long userId, boolean isAdmin) {
+        if (isAdmin) {
+            return logRepository.findTop50ByOrderBySentAtDesc();
+        }
+        if (userId == null) {
+            return List.of();
+        }
+        return logRepository.findRecentForUser(userId, PageRequest.of(0, 50));
     }
 
     // Lease one job at a time. Supports both manual alert_rules and automated subscription alerts (rule_id IS NULL).

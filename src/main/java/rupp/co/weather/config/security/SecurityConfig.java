@@ -38,7 +38,6 @@ public class SecurityConfig {
                                 "/api/v1/ai/documents",
                                 "/api/v1/ai/documents/**",
                                 "/api/v1/alerts/evaluate",
-                                "/api/v1/notifications/logs",
                                 "/api/v1/notifications/test",
                                 "/actuator/caches",
                                 "/actuator/info"
@@ -54,6 +53,7 @@ public class SecurityConfig {
                                 "/api/v1/billing/verify/**",
                                 "/api/v1/notifications/subscribe",
                                 "/api/v1/notifications/subscriptions/**",
+                                "/api/v1/notifications/logs",
                                 "/api/v1/ai/history"
                         ).authenticated()
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC, jakarta.servlet.DispatcherType.ERROR).permitAll()

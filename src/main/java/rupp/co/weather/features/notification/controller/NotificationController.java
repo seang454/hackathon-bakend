@@ -58,9 +58,12 @@ public class NotificationController {
     }
 
     @GetMapping("/logs")
-    @Operation(summary = "View recent notification delivery logs")
-    public List<NotificationLog> logs() {
-        return notificationService.getRecentLogs();
+    @Operation(summary = "View recent notification delivery logs for the current user (or all for admin)")
+    public List<NotificationLog> logs(
+            @AuthenticationPrincipal JwtService.JwtPrincipal principal
+    ) {
+        boolean isAdmin = "ROLE_ADMIN".equals(principal.role());
+        return notificationService.getRecentLogs(principal.userId(), isAdmin);
     }
 
     @PostMapping("/test")
