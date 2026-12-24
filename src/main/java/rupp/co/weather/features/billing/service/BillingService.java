@@ -68,7 +68,7 @@ public class BillingService {
     public CheckoutResponseDto createKhqrCheckout(Long userId, CheckoutRequestDto req) {
         if (!bakongProperties.isMockMode() && (!bakongProperties.isEnabled()
                 || bakongProperties.getToken().isBlank() || bakongProperties.getAccountId().isBlank())) {
-            throw ApiException.serviceUnavailable("Payment verification is not configured");
+            throw ApiException.serviceUnavailable("Bakong KHQR payment verification is temporarily unavailable. Please try again later.");
         }
         String code = req.planCode().trim().toUpperCase();
         SubscriptionPlan plan = planRepository.findById(code)

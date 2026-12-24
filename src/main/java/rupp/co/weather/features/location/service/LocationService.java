@@ -116,7 +116,7 @@ public class LocationService {
     public NearestLocationDto findNearest(double lat, double lng) {
         if (DataCleaner.validateCoord(lat, DataCleaner.Axis.LAT) == null
                 || DataCleaner.validateCoord(lng, DataCleaner.Axis.LNG) == null) {
-            throw ApiException.badRequest("Coordinates must be within Cambodia bounds (lat 9.5..15.5, lng 101.5..108.5)");
+            throw ApiException.badRequest("That location is outside Cambodia. Please pick a place inside Cambodia.");
         }
 
         List<Village> allVillages = getCachedVillages();
@@ -131,7 +131,7 @@ public class LocationService {
             }
         }
         if (best == null) {
-            throw ApiException.serviceUnavailable("No locations synced yet — please wait for DataEF sync or trigger admin sync");
+            throw ApiException.serviceUnavailable("Location list is still updating — please try again in a moment.");
         }
         return new NearestLocationDto(
                 "village",

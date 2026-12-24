@@ -111,7 +111,8 @@ public class AgricultureAdvisoryService {
         if (todayRain == null || todayRain < 0 || todayEt0 == null || todayEt0 < 0
                 || !inRange(rootMoisture, 0, 1)) {
             return new IrrigationAdviceDto("INSUFFICIENT_DATA", todayEt0, todayRain, rootMoisture,
-                    "Insufficient data for irrigation advice.", "ទិន្នន័យមិនគ្រប់គ្រាន់សម្រាប់ការណែនាំអំពីការស្រោចទឹក។");
+                    "Live soil data isn't ready yet — check back shortly for watering advice.",
+                    "ទិន្នន័យដីផ្ទាល់មិនទាន់រួចរាល់ទេ — សូមពិនិត្យម្ដងទៀតបន្តិចទៀត។");
         }
         double rain = todayRain;
         double et0 = todayEt0;
@@ -120,21 +121,21 @@ public class AgricultureAdvisoryService {
         if (rain >= 10.0) {
             return new IrrigationAdviceDto(
                     "SKIP_RAIN_EXPECTED", todayEt0, todayRain, rootMoisture,
-                    String.format("Skip irrigation today — %.1f mm of rain is forecasted.", rain),
-                    String.format("មិនបាច់ស្រោចទឹកថ្ងៃនេះទេ — ព្យាករណ៍ថានឹងមានភ្លៀង %.1f ម.ម។", rain)
+                    String.format("No need to water today — about %.1f mm of rain is expected.", rain),
+                    String.format("ថ្ងៃនេះមិនបាច់ស្រោចទឹកទេ — ព្យាករណ៍ថានឹងមានភ្លៀងប្រហែល %.1f ម.ម។", rain)
             );
         }
         if (moisture < crop.getMinSoilMoisture() || (et0 - rain) > crop.getDailyWaterNeedMm() * 0.6) {
             return new IrrigationAdviceDto(
                     "IRRIGATE", todayEt0, todayRain, rootMoisture,
-                    String.format("Irrigate early morning or evening — water loss (ET0 %.1f mm) exceeds expected rain (%.1f mm) and soil moisture is %.3f m³/m³.", et0, rain, moisture),
-                    String.format("គួរស្រោចទឹកពេលព្រឹកព្រលឹម ឬពេលល្ងាច — ការបាត់បង់ទឹក (ET0 %.1f ម.ម) ខ្ពស់ជាងភ្លៀង (%.1f ម.ម)។", et0, rain)
+                    String.format("Water early morning or evening — crops are losing more water (%.1f mm) than expected rain (%.1f mm), and soil is dry (%.2f m³/m³).", et0, rain, moisture),
+                    String.format("គួរស្រោចទឹកព្រឹកព្រលឹម ឬល្ងាច — ដំណាំបាត់បង់ទឹកច្រើនជាងភ្លៀង (ហួត %.1f ម.ម ទល់ភ្លៀង %.1f ម.ម) ហើយដីស្ងួត។", et0, rain)
             );
         }
         return new IrrigationAdviceDto(
                 "OK", todayEt0, todayRain, rootMoisture,
-                "Soil moisture and water balance look adequate today — monitor again tomorrow.",
-                "សំណើមដីមានភាពសមស្របសម្រាប់ថ្ងៃនេះ — សូមតាមដានម្តងទៀតនៅថ្ងៃស្អែក។"
+                "Soil moisture looks good today — check again tomorrow.",
+                "សំណើមដីល្អសម្រាប់ថ្ងៃនេះ — សូមតាមដានម្ដងទៀតថ្ងៃស្អែក។"
         );
     }
 
@@ -284,8 +285,8 @@ public class AgricultureAdvisoryService {
             risksKh.add(String.format("ការព្រមានពីកម្តៅខ្លាំង៖ សីតុណ្ហភាព %.1f°C លើសកម្រិតល្អសម្រាប់ %s។", peakTemp, crop.getNameKh()));
         }
         if (currentVpd != null && currentVpd >= 2.0) {
-            risksEn.add(String.format("High vapour pressure deficit (%.2f kPa): crops lose moisture rapidly during midday.", currentVpd));
-            risksKh.add(String.format("សម្ពាធចំហាយទឹកស្ងួតខ្ពស់ (%.2f kPa)៖ ដំណាំបាត់បង់ទឹកលឿននៅពេលថ្ងៃត្រង់។", currentVpd));
+            risksEn.add(String.format("Very dry midday air (VPD %.2f kPa): crops lose water quickly — water in the cool morning or evening.", currentVpd));
+            risksKh.add(String.format("ខ្យល់ថ្ងៃត្រង់ស្ងួតខ្លាំង (VPD %.2f kPa)៖ ដំណាំឆាប់ខ្វះទឹក — គួរស្រោចទឹកពេលព្រឹក ឬល្ងាច។", currentVpd));
         }
     }
 
@@ -297,7 +298,7 @@ public class AgricultureAdvisoryService {
     }
 
     private JsonNode checked(ForecastDto forecast) {
-        if (!usable(forecast)) throw ApiException.serviceUnavailable("A fresh forecast is required for farming advice");
+        if (!usable(forecast)) throw ApiException.serviceUnavailable("Live forecast data is updating — please try again in a moment.");
         return forecast.forecast();
     }
 

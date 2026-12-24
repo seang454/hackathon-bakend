@@ -64,7 +64,7 @@ public class AuthService {
         String email = DataCleaner.cleanText(req.email());
         String phone = DataCleaner.cleanText(req.phone());
         if (email == null && phone == null) {
-            throw ApiException.badRequest("Provide either email or phone number");
+            throw ApiException.badRequest("Please enter your email or phone number.");
         }
         if (email != null && userRepository.findByEmailIgnoreCase(email).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
