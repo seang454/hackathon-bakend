@@ -1,71 +1,79 @@
 package rupp.co.weather.features.notification.service;
 
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import rupp.co.weather.common.exceptions.ApiException;
-import rupp.co.weather.features.alerts.service.AlertContentAnalyzer;
+import rupp.co.weather.features.alerts.safety.AlertLocationResolver;
+import rupp.co.weather.features.alerts.safety.Fixtures;
 import rupp.co.weather.features.auth.domain.User;
 import rupp.co.weather.features.auth.repository.UserRepository;
+import rupp.co.weather.features.notification.client.TelegramBotClient;
+import rupp.co.weather.features.notification.domain.NotificationLog;
 import rupp.co.weather.features.notification.dto.SubscriptionRequestDto;
 import rupp.co.weather.features.notification.repository.NotificationLogRepository;
 import rupp.co.weather.features.notification.repository.NotificationSubscriptionRepository;
-import tools.jackson.databind.ObjectMapper;
 
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
+import java.net.ConnectException;
+import java.net.SocketTimeoutException;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
+import static rupp.co.weather.features.notification.service.NotificationService.SendStatus.*;
 
 class NotificationServiceTest {
-    @Test void retryIsBounded() {
-        assertTrue(NotificationService.retry("FAILED", 1));
-        assertTrue(NotificationService.retry("SKIPPED", 3));
-        assertFalse(NotificationService.retry("FAILED", 4));
-        assertFalse(NotificationService.retry("SENT", 1));
+    @Test void onlyFailuresThatCertainlyDidNotArriveAreRetried() {
+        assertEquals(RETRYABLE, NotificationService.classify(HttpClientErrorException.create(HttpStatus.TOO_MANY_REQUESTS, "", null, null, null)));
+        assertEquals(RETRYABLE, NotificationService.classify(new ResourceAccessException("x", new ConnectException())));
+        assertEquals(FAILED, NotificationService.classify(HttpClientErrorException.create(HttpStatus.FORBIDDEN, "", null, null, null)));
+        assertEquals(UNKNOWN, NotificationService.classify(new ResourceAccessException("x", new SocketTimeoutException())));
+        assertEquals(UNKNOWN, NotificationService.classify(HttpServerErrorException.create(HttpStatus.BAD_GATEWAY, "", null, null, null)));
     }
 
-    @Test void quietHoursMatchNightWindowInCambodia() {
-        ZoneId ict = ZoneId.of("Asia/Phnom_Penh");
-        assertTrue(NotificationService.isQuietHours(ZonedDateTime.of(2026, 6, 1, 22, 0, 0, 0, ict)));
-        assertTrue(NotificationService.isQuietHours(ZonedDateTime.of(2026, 6, 1, 3, 30, 0, 0, ict)));
-        assertFalse(NotificationService.isQuietHours(ZonedDateTime.of(2026, 6, 1, 6, 0, 0, 0, ict)));
-        assertFalse(NotificationService.isQuietHours(ZonedDateTime.of(2026, 6, 1, 14, 15, 0, 0, ict)));
+    // 40
+    @Test void connectingIsRecordedAsAConnectionNotAsASentWarning() {
+        var subs = mock(NotificationSubscriptionRepository.class);
+        var logs = mock(NotificationLogRepository.class);
+        var users = mock(UserRepository.class);
+        var locations = mock(AlertLocationResolver.class);
+        var telegram = mock(TelegramBotClient.class);
+        var service = new NotificationService(subs, logs, users, telegram, mock(), mock(), mock(), locations, mock(), mock());
+        when(users.findById(10L)).thenReturn(Optional.of(User.builder().id(10L).telegramChatId("123456").build()));
+        when(locations.resolve("120404")).thenReturn(Optional.of(Fixtures.TUEK_LAK));
+        when(subs.save(any())).thenAnswer(i -> i.getArgument(0));
+        service.subscribe(10L, new SubscriptionRequestDto("120404", "TELEGRAM", "123456", "km"));
+        var saved = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(logs).save(saved.capture());
+        assertEquals("SUBSCRIPTION_CONNECTED", saved.getValue().getEventType());
+        assertEquals("RECORDED", saved.getValue().getStatus());
+        assertEquals(10L, saved.getValue().getUserId());
+        assertTrue(saved.getValue().getMessage().contains("ទឹកល្អក់ទី ១, រាជធានីភ្នំពេញ"));
+        assertFalse(saved.getValue().getMessage().contains("120404"));
+        verifyNoInteractions(telegram);
+        assertThrows(ApiException.class, () -> service.subscribe(10L, new SubscriptionRequestDto("120499", "TELEGRAM", "123456", "km")));
     }
 
-    @Test void telegramAndHtmlEmailIncludeThreePartStructureAndAiTag() {
-        String tg = NotificationService.formatTelegramMessage(
-                "Battambang", "Heavy rain 38.5 mm", "Slippery roads & crop wash-off", "Pause spraying", true, true);
-        assertTrue(tg.contains("✨ AI Analyzed"));
-        assertTrue(tg.contains("⚠️ What's happening:"));
-        assertTrue(tg.contains("🩺 Potential impact:"));
-        assertTrue(tg.contains("✅ What to do:"));
-
-        String html = NotificationService.buildHtmlEmail(
-                "បាត់ដំបង", "HIGH", "ភ្លៀង ៣៨.៥ ម.ម", "ផ្លូវរអិល", "ផ្អាកបាញ់ថ្នាំ", false, true);
-        assertTrue(html.contains("#0D565D"));
-        assertTrue(html.contains("✨ វិភាគដោយ AI"));
-        assertTrue(html.contains("https://weather-forecast.seang.shop/advice"));
-    }
-
-    @Test void deterministicAnalyzerProducesThreePartBilingualAlertWithZeroAiCalls() {
-        var analyzer = new AlertContentAnalyzer(null, new ObjectMapper());
-        var res = analyzer.analyze(new AlertContentAnalyzer.AlertContext(
-                "02", "Battambang", "បាត់ដំបង", "PRECIP_MM", 38.5, 35.0, "EXTREME", null, null
-        ), false);
-        assertFalse(res.aiAnalyzed());
-        assertNotNull(res.happeningKh());
-        assertNotNull(res.impactKh());
-        assertNotNull(res.solutionKh());
-        assertTrue(res.happeningEn().contains("Battambang"));
+    @Test void testMessagesAreLabelledTest() {
+        var logs = mock(NotificationLogRepository.class);
+        var telegram = mock(TelegramBotClient.class);
+        when(telegram.sendMessage(any(), any())).thenReturn(true);
+        when(logs.save(any())).thenAnswer(i -> i.getArgument(0));
+        var result = new NotificationService(mock(), logs, mock(), telegram, mock(), mock(), mock(), mock(), mock(), mock())
+                .sendDirect("telegram", "123456", "Check", "hello");
+        assertEquals("TEST_NOTIFICATION", result.getEventType());
+        verify(telegram).sendMessage(eq("123456"), startsWith("🧪 TEST"));
     }
 
     @Test void rejectsSecondDifferentEmailOrTelegramOnSameAccount() {
         var subs = mock(NotificationSubscriptionRepository.class);
         var logs = mock(NotificationLogRepository.class);
         var users = mock(UserRepository.class);
-        var service = new NotificationService(subs, logs, users, mock(), mock(), mock(), mock());
+        var service = new NotificationService(subs, logs, users, mock(), mock(), mock(), mock(), locations(), mock(), mock());
 
         User user = User.builder().id(10L).email("first@gmail.com").telegramChatId("123456").build();
         when(users.findById(10L)).thenReturn(Optional.of(user));
@@ -83,7 +91,7 @@ class NotificationServiceTest {
         var subs = mock(NotificationSubscriptionRepository.class);
         var logs = mock(NotificationLogRepository.class);
         var users = mock(UserRepository.class);
-        var service = new NotificationService(subs, logs, users, mock(), mock(), mock(), mock());
+        var service = new NotificationService(subs, logs, users, mock(), mock(), mock(), mock(), locations(), mock(), mock());
 
         // Account with BOTH email + telegram -> disconnecting Telegram unlinks telegramChatId
         var tgSub = rupp.co.weather.features.notification.domain.NotificationSubscription.builder()
@@ -118,5 +126,11 @@ class NotificationServiceTest {
 
         service.unsubscribe(22L, false, 3L);
         assertEquals("keep@gmail.com", emailTgUser.getEmail());
+    }
+
+    private static AlertLocationResolver locations() {
+        var locations = mock(AlertLocationResolver.class);
+        when(locations.resolve(any())).thenReturn(Optional.of(Fixtures.PHNOM_PENH));
+        return locations;
     }
 }

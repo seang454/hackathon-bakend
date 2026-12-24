@@ -39,7 +39,12 @@ public class BillingService {
     private final ObjectProvider<NotificationService> notificationServiceProvider;
 
     public List<SubscriptionPlan> listPlans() {
-        return planRepository.findByActiveTrueOrderByPriceUsdAsc();
+        return planRepository.findByActiveTrueOrderByPriceUsdAsc().stream().filter(BillingService::onSale).toList();
+    }
+
+    /** There are no API keys yet, so a plan that promises API access must not be sold. Paid subscriptions keep working. */
+    private static boolean onSale(SubscriptionPlan plan) {
+        return plan.isActive() && !plan.isApiAccess();
     }
 
     public UserSubscription getActiveSubscription(Long userId) {
@@ -78,6 +83,9 @@ public class BillingService {
                 .orElseThrow(() -> ApiException.notFound("Plan not found: " + code));
         if (plan.getPriceUsd() <= 0) {
             throw ApiException.badRequest("FREE plan does not require KHQR checkout");
+        }
+        if (!onSale(plan)) {
+            throw ApiException.badRequest("This plan is not on sale");
         }
 
         String billNumber = "CW-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();

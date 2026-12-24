@@ -40,11 +40,20 @@ public class NotificationLog {
     private String message;
 
     @Column(nullable = false, length = 20)
-    private String status; // SENT | SKIPPED | FAILED
+    private String status; // SENT | SKIPPED | FAILED | UNKNOWN | SUPPRESSED | RECORDED
 
     @Column(name = "sent_at", nullable = false)
     private OffsetDateTime sentAt;
 
     @Column(name = "error_message")
     private String errorMessage;
+
+    @Column(name = "event_type", length = 40)
+    private String eventType; // NotificationEvent, or LEGACY for rows written before V16
+
+    @Column(name = "user_id")
+    private Long userId;
+
+    @Column(name = "alert_id")
+    private Long alertId;
 }

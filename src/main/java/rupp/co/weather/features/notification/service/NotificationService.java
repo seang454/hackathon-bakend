@@ -7,40 +7,51 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailParseException;
+import org.springframework.mail.MailPreparationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.web.util.HtmlUtils;
+import org.springframework.web.client.HttpClientErrorException;
 import rupp.co.weather.common.cleaning.DataCleaner;
 import rupp.co.weather.common.exceptions.ApiException;
+import rupp.co.weather.features.alerts.domain.WeatherAlert;
+import rupp.co.weather.features.alerts.repository.WeatherAlertRepository;
+import rupp.co.weather.features.alerts.safety.AlertDeliveryPolicy;
+import rupp.co.weather.features.alerts.safety.AlertLocationResolver;
+import rupp.co.weather.features.alerts.safety.AlertMessageRenderer;
+import rupp.co.weather.features.alerts.safety.AlertSuppressionReason;
 import rupp.co.weather.features.auth.domain.User;
 import rupp.co.weather.features.auth.repository.UserRepository;
 import rupp.co.weather.features.notification.client.TelegramBotClient;
 import rupp.co.weather.features.notification.config.MailNotificationProperties;
+import rupp.co.weather.features.notification.domain.NotificationEvent;
 import rupp.co.weather.features.notification.domain.NotificationLog;
 import rupp.co.weather.features.notification.domain.NotificationSubscription;
 import rupp.co.weather.features.notification.dto.SubscriptionRequestDto;
 import rupp.co.weather.features.notification.repository.NotificationLogRepository;
 import rupp.co.weather.features.notification.repository.NotificationSubscriptionRepository;
 
+import java.net.ConnectException;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.List;
+import java.util.Optional;
 
 /**
- * Manages Telegram & Email subscriptions and dispatches structured 3-part
- * weather/flood/farming alerts (Telegram + multipart HTML Email) with quiet-hours protection.
+ * Manages Telegram & Email subscriptions and sends queued alerts. Whether an alert may be sent is decided by
+ * {@link AlertDeliveryPolicy}; what it says comes from {@link AlertMessageRenderer}.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
 public class NotificationService {
 
-    private static final ZoneId CAMBODIA_ZONE = ZoneId.of("Asia/Phnom_Penh");
-    private static final String ADVICE_URL = "https://weather-forecast.seang.shop/advice";
+    private static final int MAX_ATTEMPTS = 4;
 
     private final NotificationSubscriptionRepository subscriptionRepository;
     private final NotificationLogRepository logRepository;
@@ -49,6 +60,9 @@ public class NotificationService {
     private final ObjectProvider<JavaMailSender> mailSenderProvider;
     private final MailNotificationProperties mailProperties;
     private final JdbcTemplate jdbc;
+    private final AlertLocationResolver locations;
+    private final WeatherAlertRepository alerts;
+    private final AlertDeliveryPolicy deliveryPolicy;
 
     public NotificationSubscription subscribe(Long userId, SubscriptionRequestDto req) {
         String channel = req.channel().trim().toUpperCase();
@@ -127,6 +141,9 @@ public class NotificationService {
             }
         }
 
+        // Without a real place name no alert could ever be delivered, so refuse now instead of failing silently later.
+        var place = locations.resolve(code).orElseThrow(() -> ApiException.badRequest("Unknown location"));
+
         NotificationSubscription saved = subscriptionRepository.save(NotificationSubscription.builder()
                 .userId(userId)
                 .locationCode(code)
@@ -137,22 +154,9 @@ public class NotificationService {
                 .createdAt(OffsetDateTime.now())
                 .build());
 
-        // Record a system notification log so the user immediately sees their connected channel
-        try {
-            String confirmMsg = "en".equals(lang)
-                    ? String.format("%s weather alerts connected for location %s.", channel, code)
-                    : String.format("បានភ្ជាប់ការព្រមានអាកាសធាតុតាម %s សម្រាប់ទីតាំង %s រួចរាល់។", channel, code);
-            logRepository.save(NotificationLog.builder()
-                    .subscriptionId(saved.getId())
-                    .channel(channel)
-                    .target(saved.getTarget())
-                    .message(confirmMsg)
-                    .status("SENT")
-                    .sentAt(OffsetDateTime.now())
-                    .build());
-        } catch (Exception ex) {
-            log.debug("Skipped system connect log: {}", ex.getMessage());
-        }
+        recordEvent(saved, NotificationEvent.SUBSCRIPTION_CONNECTED, "en".equals(lang)
+                ? "%s alerts connected for %s. No warning has been sent.".formatted(channelName(channel), place.nameEn())
+                : "បានភ្ជាប់ការជូនដំណឹងតាម %s សម្រាប់ %s។ មិនទាន់មានការព្រមានណាមួយត្រូវបានផ្ញើទេ។".formatted(channelName(channel), place.nameKh()));
 
         return saved;
     }
@@ -165,20 +169,16 @@ public class NotificationService {
             if (subs.isEmpty()) return;
             NotificationSubscription primary = subs.getFirst();
             boolean en = "en".equalsIgnoreCase(primary.getLanguage());
-            String happening = en
-                    ? String.format("Your %s plan is now active (%d daily AI questions + AI-analyzed weather & crop alerts).", planNameEn, dailyAiLimit)
-                    : String.format("គម្រោង %s របស់អ្នកបានបើកដំណើរការហើយ (%d សំណួរ AI/ថ្ងៃ + ការវិភាគការព្រមានអាកាសធាតុ និងដំណាំដោយ AI)។", planNameKh, dailyAiLimit);
-            String impact = en
-                    ? "You now receive AI-personalized safety & farming alerts, soil irrigation reminders, and 6:30 AM daily briefings."
-                    : "ឥឡូវនេះអ្នកទទួលបានការព្រមានសុវត្ថិភាព និងកសិកម្មវិភាគដោយ AI ការរំលឹកស្រោចស្រព និងសង្ខេបអាកាសធាតុពេលព្រឹកម៉ោង ៦:៣០។";
-            String solution = en
-                    ? "Visit your Profile or Crop Prediction page anytime to manage your saved locations and alerts."
-                    : "អ្នកអាចចូលទំព័រគណនី ឬទំព័រព្យាករណ៍ដំណាំគ្រប់ពេល ដើម្បីគ្រប់គ្រងទីតាំង និងការព្រមានរបស់អ្នក។";
-
-            String subject = en ? "Cambodia Weather — Plan Activated" : "អាកាសធាតុកម្ពុជា — បានបើកគម្រោងជោគជ័យ";
-            String plain = formatTelegramMessage(en ? "Account Upgrade" : "ការដំឡើងគម្រោង", happening, impact, solution, en, false);
-            String html = buildHtmlEmail(en ? "Account Upgrade" : "ការដំឡើងគម្រោង", "ACTIVE", happening, impact, solution, en, false);
-            deliver(primary.getId(), primary.getChannel(), primary.getTarget(), subject, plain, html);
+            String heading = en ? "Your plan is active" : "គម្រោងរបស់អ្នកដំណើរការហើយ";
+            List<String> lines = en
+                    ? List.of("Your %s plan is now active, with %d AI questions each day.".formatted(planNameEn, dailyAiLimit),
+                    "Save a location with its crop in your profile to get farm reminders and the 6:30 AM briefing.")
+                    : List.of("គម្រោង %s របស់អ្នកបានដំណើរការហើយ ដោយមាន %d សំណួរ AI ក្នុងមួយថ្ងៃ។".formatted(planNameKh, dailyAiLimit),
+                    "សូមរក្សាទុកទីតាំង និងដំណាំក្នុងគណនីរបស់អ្នក ដើម្បីទទួលការរំលឹកកសិកម្ម និងសង្ខេបអាកាសធាតុម៉ោង 06:30 ព្រឹក។");
+            String plain = "✅ " + heading + "\n\n" + String.join("\n", lines);
+            Attempt attempt = attempt(primary.getChannel(), primary.getTarget(), "ស្រូវ — " + heading, plain,
+                    AlertMessageRenderer.accountHtml(heading, en ? "Account" : "គណនី", lines, en));
+            saveLog(primary, null, NotificationEvent.PLAN_ACTIVATED, attempt.status().name(), attempt.error(), plain);
         } catch (Exception ex) {
             log.warn("Failed sending plan activation notification for user {}: {}", userId, ex.getMessage());
         }
@@ -199,6 +199,11 @@ public class NotificationService {
         }
         sub.setActive(false);
         subscriptionRepository.save(sub);
+        String placeName = locations.resolve(sub.getLocationCode())
+                .map(p -> p.name("en".equalsIgnoreCase(sub.getLanguage()))).orElse("–");
+        recordEvent(sub, NotificationEvent.SUBSCRIPTION_DISCONNECTED, "en".equalsIgnoreCase(sub.getLanguage())
+                ? "%s alerts disconnected for %s.".formatted(channelName(sub.getChannel()), placeName)
+                : "បានផ្ដាច់ការជូនដំណឹងតាម %s សម្រាប់ %s។".formatted(channelName(sub.getChannel()), placeName));
 
         // Never remove user.email from the database so Email/Password & Google login always
         // return to the same account. Only unlink telegramChatId if another login method exists.
@@ -232,228 +237,149 @@ public class NotificationService {
         return logRepository.findRecentForUser(userId, PageRequest.of(0, 50));
     }
 
-    // Lease one job at a time. Supports both manual alert_rules and automated subscription alerts (rule_id IS NULL).
+    /** Works through the queue one delivery at a time; SKIP LOCKED keeps other instances off the same row. */
     @Scheduled(fixedDelay = 10000)
     public void drainDeliveries() {
-        jdbc.update("""
-                DELETE FROM alert_deliveries d USING weather_alerts a
-                WHERE a.id = d.alert_id AND a.triggered_at < now() - interval '6 hours'
-                """);
-        boolean quietNow = isQuietHours(ZonedDateTime.now(CAMBODIA_ZONE));
-
+        abandonUnconfirmed();
         for (int i = 0; i < 30; i++) {
-            var jobs = jdbc.queryForList("""
-                    UPDATE alert_deliveries SET due_at = now() + interval '5 minutes', attempts = attempts + 1
-                    WHERE id = (SELECT id FROM alert_deliveries WHERE due_at <= now()
+            var claimed = jdbc.query("""
+                    UPDATE alert_deliveries SET state = 'SENDING', due_at = now() + interval '5 minutes', attempts = attempts + 1
+                    WHERE id = (SELECT id FROM alert_deliveries WHERE state = 'PENDING' AND due_at <= now()
                                 ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
-                    RETURNING id
-                    """, Long.class);
-            if (jobs.isEmpty()) return;
-            Long id = jobs.getFirst();
-            var results = jdbc.query("""
-                    SELECT s.id, s.channel, s.target, s.language,
-                           a.location_code, a.severity, a.message_en, a.message_kh,
-                           a.happening_en, a.happening_kh, a.impact_en, a.impact_kh,
-                           a.solution_en, a.solution_kh, a.ai_analyzed, d.attempts
-                    FROM alert_deliveries d
-                    JOIN notification_subscriptions s ON s.id = d.subscription_id
-                    JOIN weather_alerts a ON a.id = d.alert_id
-                    LEFT JOIN alert_rules r ON r.id = a.rule_id
-                    WHERE d.id = ? AND s.active AND a.active AND d.attempts <= 4
-                      AND (a.rule_id IS NULL OR (r.active AND s.location_code = r.location_code AND (r.user_id IS NULL OR s.user_id = r.user_id)))
-                    """, (rs, row) -> new Delivery(
-                    rs.getLong(1), rs.getString(2), rs.getString(3), rs.getString(4),
-                    rs.getString(5), rs.getString(6), rs.getString(7), rs.getString(8),
-                    rs.getString(9), rs.getString(10), rs.getString(11), rs.getString(12),
-                    rs.getString(13), rs.getString(14), rs.getBoolean(15), rs.getInt(16)
-            ), id);
-
-            if (!results.isEmpty()) {
-                Delivery job = results.getFirst();
-                boolean isExtreme = "EXTREME".equalsIgnoreCase(job.severity());
-
-                // Quiet Hours: suppress non-EXTREME Telegram alerts between 10:00 PM and 6:00 AM ICT
-                if (quietNow && "TELEGRAM".equalsIgnoreCase(job.channel()) && !isExtreme) {
-                    log.info("Suppressing non-EXTREME Telegram alert during quiet hours (sub={}, loc={})",
-                            job.subscription(), job.locationCode());
-                    jdbc.update("DELETE FROM alert_deliveries WHERE id = ?", id);
-                    continue;
-                }
-
-                boolean en = "en".equalsIgnoreCase(job.language());
-                String happening = firstNonBlank(en ? job.happeningEn() : job.happeningKh(), en ? job.en() : job.kh());
-                String impact = en ? job.impactEn() : job.impactKh();
-                String solution = en ? job.solutionEn() : job.solutionKh();
-
-                String plain = formatTelegramMessage(job.locationCode(), happening, impact, solution, en, job.aiAnalyzed());
-                String html = buildHtmlEmail(job.locationCode(), job.severity(), happening, impact, solution, en, job.aiAnalyzed());
-                String subject = en
-                        ? "Cambodia Weather Alert · " + job.locationCode()
-                        : "ការព្រមានអាកាសធាតុកម្ពុជា · " + job.locationCode();
-
-                NotificationLog result = deliver(job.subscription(), job.channel(), job.target(), subject, plain, html);
-                if (retry(result.getStatus(), job.attempt())) {
-                    jdbc.update("UPDATE alert_deliveries SET due_at = now() + ? * interval '1 minute' WHERE id = ?",
-                            1 << (job.attempt() - 1), id);
-                    continue;
-                }
-            }
-            jdbc.update("DELETE FROM alert_deliveries WHERE id = ?", id);
+                    RETURNING id, alert_id, subscription_id, attempts
+                    """, (rs, row) -> new Claim(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getInt(4)));
+            if (claimed.isEmpty()) return;
+            deliver(claimed.getFirst());
         }
     }
 
-    static boolean isQuietHours(ZonedDateTime nowCambodia) {
-        int hour = nowCambodia.getHour();
-        return hour >= 22 || hour < 6;
+    private record Claim(long id, long alertId, long subscriptionId, int attempt) {
     }
 
-    static boolean retry(String status, int attempt) {
-        return !"SENT".equals(status) && attempt < 4;
-    }
-
-    static String formatTelegramMessage(
-            String locationLabel,
-            String happening,
-            String impact,
-            String solution,
-            boolean en,
-            boolean aiAnalyzed
-    ) {
-        StringBuilder sb = new StringBuilder();
-        sb.append("📍 ").append(locationLabel);
-        if (aiAnalyzed) {
-            sb.append(en ? "  ✨ AI Analyzed" : "  ✨ វិភាគដោយ AI");
+    private void deliver(Claim job) {
+        WeatherAlert alert = alerts.findById(job.alertId()).orElse(null);
+        NotificationSubscription sub = subscriptionRepository.findById(job.subscriptionId()).orElse(null);
+        Optional<AlertSuppressionReason> refused;
+        try {
+            refused = deliveryPolicy.check(alert, sub, OffsetDateTime.now());
+        } catch (RuntimeException undecided) {
+            log.warn("alert_delivery_check_failed delivery={} error={}", job.id(), undecided.getClass().getSimpleName());
+            refused = Optional.of(AlertSuppressionReason.UNVERIFIED_EVIDENCE);
         }
-        sb.append("\n");
-        sb.append(en ? "⚠️ What's happening: " : "⚠️ ស្ថានភាព៖ ").append(happening);
-        if (impact != null && !impact.isBlank()) {
-            sb.append("\n").append(en ? "🩺 Potential impact: " : "🩺 ផលប៉ះពាល់៖ ").append(impact);
+        if (refused.isPresent()) {
+            log.info("alert_delivery_suppressed alert={} subscription={} reason={}", job.alertId(), job.subscriptionId(), refused.get());
+            if (sub != null) saveLog(sub, job.alertId(), NotificationEvent.WEATHER_ALERT_SUPPRESSED, "SUPPRESSED", refused.get().name(), "Not sent: " + refused.get());
+            finish(job);
+            return;
         }
-        if (solution != null && !solution.isBlank()) {
-            sb.append("\n").append(en ? "✅ What to do: " : "✅ វិធីការពារ និងដោះស្រាយ៖ ").append(solution);
+
+        boolean en = "en".equalsIgnoreCase(sub.getLanguage());
+        String plain = AlertMessageRenderer.plainText(alert, en);
+        Attempt result = attempt(sub.getChannel(), sub.getTarget(), AlertMessageRenderer.subject(alert, en), plain,
+                AlertMessageRenderer.html(alert, en));
+        if (result.status() == SendStatus.RETRYABLE && job.attempt() < MAX_ATTEMPTS) {
+            jdbc.update("UPDATE alert_deliveries SET state = 'PENDING', due_at = now() + ? * interval '1 minute' WHERE id = ?",
+                    1 << (job.attempt() - 1), job.id());
+            return;
         }
-        return sb.toString();
+        NotificationEvent event = switch (result.status()) {
+            case SENT -> NotificationEvent.WEATHER_ALERT_SENT;
+            case SKIPPED -> NotificationEvent.WEATHER_ALERT_SUPPRESSED;
+            default -> NotificationEvent.WEATHER_ALERT_FAILED;
+        };
+        String status = result.status() == SendStatus.RETRYABLE ? SendStatus.FAILED.name() : result.status().name();
+        saveLog(sub, job.alertId(), event, status, result.error(), plain);
+        finish(job);
     }
 
-    static String buildHtmlEmail(
-            String locationLabel,
-            String severity,
-            String happening,
-            String impact,
-            String solution,
-            boolean en,
-            boolean aiAnalyzed
-    ) {
-        String escLoc = HtmlUtils.htmlEscape(locationLabel == null ? "" : locationLabel);
-        String escSev = HtmlUtils.htmlEscape(severity == null ? "INFO" : severity);
-        String escHap = HtmlUtils.htmlEscape(happening == null ? "" : happening);
-        String escImp = HtmlUtils.htmlEscape(impact == null ? "" : impact);
-        String escSol = HtmlUtils.htmlEscape(solution == null ? "" : solution);
-
-        String aiBadge = aiAnalyzed
-                ? "<span style=\"display:inline-block;margin-left:8px;padding:4px 10px;border-radius:9999px;background:rgba(255,255,255,0.18);color:#e6f9fb;font-size:12px;font-weight:600;\">"
-                + (en ? "✨ AI Analyzed" : "✨ វិភាគដោយ AI") + "</span>"
-                : "";
-
-        String impactBlock = escImp.isEmpty() ? "" : """
-                <div style="margin-top:14px;padding:16px;border-radius:16px;background:#f4f7f8;border:1px solid #e1eaec;">
-                  <div style="font-size:12px;font-weight:700;color:#46595f;margin-bottom:6px;">%s</div>
-                  <div style="font-size:14.5px;line-height:1.65;color:#10222c;">%s</div>
-                </div>
-                """.formatted(en ? "🩺 Potential impact (People & Crops)" : "🩺 ផលប៉ះពាល់ចំពោះមនុស្ស និងដំណាំ", escImp);
-
-        String solutionBlock = escSol.isEmpty() ? "" : """
-                <div style="margin-top:14px;padding:16px;border-radius:16px;background:#e8f5ef;border:1px solid #c5e6d6;">
-                  <div style="font-size:12px;font-weight:700;color:#1e6b42;margin-bottom:6px;">%s</div>
-                  <div style="font-size:14.5px;line-height:1.65;color:#10222c;">%s</div>
-                </div>
-                """.formatted(en ? "✅ What to do" : "✅ វិធីការពារ និងដោះស្រាយ", escSol);
-
-        return """
-                <!DOCTYPE html>
-                <html lang="%s">
-                <body style="margin:0;padding:24px 12px;background:#eaf0ef;font-family:'Kantumruy Pro',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#10222c;">
-                  <div style="max-width:580px;margin:0 auto;background:#ffffff;border-radius:24px;overflow:hidden;border:1px solid #dce6e8;box-shadow:0 12px 32px rgba(16,34,44,0.08);">
-                    <div style="background:#0D565D;padding:22px 24px;color:#ffffff;">
-                      <div style="font-size:12px;letter-spacing:0.02em;opacity:0.85;">%s</div>
-                      <div style="margin-top:6px;font-size:20px;font-weight:700;line-height:1.35;">📍 %s %s</div>
-                      <div style="margin-top:8px;">
-                        <span style="display:inline-block;padding:4px 12px;border-radius:9999px;background:rgba(255,255,255,0.16);font-size:12px;font-weight:600;">%s</span>
-                      </div>
-                    </div>
-                    <div style="padding:22px 24px 26px;">
-                      <div style="padding:16px;border-radius:16px;background:#fcf5e6;border:1px solid #f0ddb3;">
-                        <div style="font-size:12px;font-weight:700;color:#7a5400;margin-bottom:6px;">%s</div>
-                        <div style="font-size:15px;line-height:1.65;color:#10222c;font-weight:500;">%s</div>
-                      </div>
-                      %s
-                      %s
-                      <div style="margin-top:22px;text-align:center;">
-                        <a href="%s" style="display:inline-block;padding:12px 24px;border-radius:9999px;background:#0D565D;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;">%s →</a>
-                      </div>
-                    </div>
-                  </div>
-                </body>
-                </html>
-                """.formatted(
-                en ? "en" : "km",
-                en ? "Cambodia Weather & Agriculture Alert" : "ប្រព័ន្ធព្រមានអាកាសធាតុ និងកសិកម្មកម្ពុជា",
-                escLoc,
-                aiBadge,
-                escSev,
-                en ? "⚠️ What's happening" : "⚠️ ស្ថានភាពបច្ចុប្បន្ន",
-                escHap,
-                impactBlock,
-                solutionBlock,
-                ADVICE_URL,
-                en ? "View full safety & crop advice" : "មើលការណែនាំសុវត្ថិភាព និងដំណាំលម្អិត"
-        );
+    private void finish(Claim job) {
+        jdbc.update("DELETE FROM alert_deliveries WHERE id = ?", job.id());
     }
 
-    private static String firstNonBlank(String primary, String fallback) {
-        return (primary != null && !primary.isBlank()) ? primary : (fallback == null ? "" : fallback);
+    /**
+     * An instance stopped between handing a message over and recording the answer. It may have been received, so it
+     * is recorded as unknown and never sent again.
+     */
+    private void abandonUnconfirmed() {
+        jdbc.update("""
+                WITH gone AS (DELETE FROM alert_deliveries WHERE state = 'SENDING' AND due_at <= now() RETURNING subscription_id, alert_id)
+                INSERT INTO notification_logs(subscription_id, channel, target, message, status, sent_at, error_message, event_type, user_id, alert_id)
+                SELECT s.id, s.channel, s.target, 'Delivery result unknown', 'UNKNOWN', now(), 'INTERRUPTED', 'WEATHER_ALERT_FAILED', s.user_id, gone.alert_id
+                FROM gone JOIN notification_subscriptions s ON s.id = gone.subscription_id
+                """);
     }
 
-    private record Delivery(
-            long subscription, String channel, String target, String language,
-            String locationCode, String severity, String en, String kh,
-            String happeningEn, String happeningKh, String impactEn, String impactKh,
-            String solutionEn, String solutionKh, boolean aiAnalyzed, int attempt
-    ) {}
-
+    /** Sends a message that is clearly marked as a test and never looks like a weather warning. */
     public NotificationLog sendDirect(String channel, String target, String subject, String message) {
         String normalized = channel.trim().toUpperCase();
-        validateTarget(normalized, target.trim());
-        String html = buildHtmlEmail("Cambodia", "INFO", message, null, null, true, false);
-        return deliver(null, normalized, target.trim(), subject, message, html);
+        String to = target.trim();
+        validateTarget(normalized, to);
+        String plain = "🧪 TEST · សាកល្បង\n" + message + "\nThis is only a test. It is not a weather warning.";
+        Attempt result = attempt(normalized, to, "TEST · " + subject, plain, AlertMessageRenderer.accountHtml(
+                "TEST · សាកល្បង", "TEST", List.of(message, "This is only a test. It is not a weather warning."), true));
+        return logRepository.save(NotificationLog.builder()
+                .channel(normalized).target(to).message(plain).status(result.status().name())
+                .eventType(NotificationEvent.TEST_NOTIFICATION.name()).sentAt(OffsetDateTime.now()).errorMessage(result.error())
+                .build());
     }
 
-    private NotificationLog deliver(Long subId, String channel, String target, String subject, String plainText, String htmlBody) {
-        String status = "SKIPPED";
-        String error = null;
-        try {
-            if ("TELEGRAM".equals(channel)) {
-                boolean sent = telegramBotClient.sendMessage(target, plainText);
-                status = sent ? "SENT" : "SKIPPED";
-            } else if ("EMAIL".equals(channel)) {
-                boolean sent = sendEmail(target, subject, plainText, htmlBody);
-                status = sent ? "SENT" : "SKIPPED";
-            }
-        } catch (Exception ex) {
-            status = "FAILED";
-            error = ex.getClass().getSimpleName();
-            log.warn("Failed to deliver {} notification ({})", channel, error);
-        }
+    /** RETRYABLE means the provider certainly did not accept the message; UNKNOWN means it might have. */
+    enum SendStatus { SENT, SKIPPED, RETRYABLE, FAILED, UNKNOWN }
 
-        return logRepository.save(NotificationLog.builder()
-                .subscriptionId(subId)
-                .channel(channel)
-                .target(target)
-                .message(plainText)
-                .status(status)
-                .sentAt(OffsetDateTime.now())
-                .errorMessage(error)
+    record Attempt(SendStatus status, String error) {
+    }
+
+    private Attempt attempt(String channel, String target, String subject, String plainText, String htmlBody) {
+        try {
+            boolean sent = "TELEGRAM".equals(channel) ? telegramBotClient.sendMessage(target, plainText)
+                    : sendEmail(target, subject, plainText, htmlBody);
+            return new Attempt(sent ? SendStatus.SENT : SendStatus.SKIPPED, sent ? null : "CHANNEL_DISABLED");
+        } catch (Exception ex) {
+            SendStatus status = classify(ex);
+            log.warn("notification_send_failed channel={} outcome={} error={}", channel, status, ex.getClass().getSimpleName());
+            return new Attempt(status, ex.getClass().getSimpleName());
+        }
+    }
+
+    static SendStatus classify(Exception ex) {
+        if (ex instanceof HttpClientErrorException http) {
+            return http.getStatusCode().value() == 429 ? SendStatus.RETRYABLE : SendStatus.FAILED;
+        }
+        if (ex instanceof IllegalStateException || ex instanceof MailAuthenticationException
+                || ex instanceof MailParseException || ex instanceof MailPreparationException) return SendStatus.FAILED;
+        for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (neverConnected(t)) return SendStatus.RETRYABLE;
+        }
+        if (ex instanceof MailSendException mail) {
+            for (Exception e : mail.getFailedMessages().values()) if (neverConnected(e)) return SendStatus.RETRYABLE;
+        }
+        return SendStatus.UNKNOWN;
+    }
+
+    private static boolean neverConnected(Throwable t) {
+        return t instanceof ConnectException || t instanceof UnknownHostException
+                || t instanceof java.net.http.HttpConnectTimeoutException
+                || "MailConnectException".equals(t.getClass().getSimpleName());
+    }
+
+    private void recordEvent(NotificationSubscription sub, NotificationEvent event, String message) {
+        try {
+            saveLog(sub, null, event, "RECORDED", null, message);
+        } catch (RuntimeException ex) {
+            log.warn("notification_event_not_recorded event={} error={}", event, ex.getClass().getSimpleName());
+        }
+    }
+
+    private void saveLog(NotificationSubscription sub, Long alertId, NotificationEvent event, String status, String error, String message) {
+        logRepository.save(NotificationLog.builder()
+                .subscriptionId(sub.getId()).userId(sub.getUserId()).alertId(alertId)
+                .channel(sub.getChannel()).target(sub.getTarget()).message(message)
+                .eventType(event.name()).status(status).sentAt(OffsetDateTime.now()).errorMessage(error)
                 .build());
+    }
+
+    private static String channelName(String channel) {
+        return "TELEGRAM".equalsIgnoreCase(channel) ? "Telegram" : "Email";
     }
 
     private boolean sendEmail(String to, String subject, String plainText, String htmlBody) throws Exception {

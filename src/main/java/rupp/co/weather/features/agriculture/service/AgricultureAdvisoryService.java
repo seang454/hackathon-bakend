@@ -108,9 +108,11 @@ public class AgricultureAdvisoryService {
         Double todayEt0 = daily == null ? null : value(daily.get("et0_fao_evapotranspiration"), 0);
         Double todayRain = next24HoursRain(hourly, currentHourIdx);
         Double rootMoisture = hourly == null ? null : value(hourly.get("soil_moisture_3_to_9cm"), currentHourIdx);
+        // ET0 is a calendar-day total, so the water balance uses rain for the same day, not the next 24 hours.
+        Double sameDayRain = daily == null ? null : value(daily.get("precipitation_sum"), 0);
         if (todayRain == null || todayRain < 0 || todayEt0 == null || todayEt0 < 0
-                || !inRange(rootMoisture, 0, 1)) {
-            return new IrrigationAdviceDto("INSUFFICIENT_DATA", todayEt0, todayRain, rootMoisture,
+                || sameDayRain == null || sameDayRain < 0 || !inRange(rootMoisture, 0, 1)) {
+            return new IrrigationAdviceDto("INSUFFICIENT_DATA", todayEt0, todayRain, sameDayRain, rootMoisture,
                     "Live soil data isn't ready yet — check back shortly for watering advice.",
                     "ទិន្នន័យដីផ្ទាល់មិនទាន់រួចរាល់ទេ — សូមពិនិត្យម្ដងទៀតបន្តិចទៀត។");
         }
@@ -120,22 +122,22 @@ public class AgricultureAdvisoryService {
 
         if (rain >= 10.0) {
             return new IrrigationAdviceDto(
-                    "SKIP_RAIN_EXPECTED", todayEt0, todayRain, rootMoisture,
+                    "SKIP_RAIN_EXPECTED", todayEt0, todayRain, sameDayRain, rootMoisture,
                     String.format("No need to water today — about %.1f mm of rain is expected.", rain),
                     String.format("ថ្ងៃនេះមិនបាច់ស្រោចទឹកទេ — ព្យាករណ៍ថានឹងមានភ្លៀងប្រហែល %.1f ម.ម។", rain)
             );
         }
-        if (moisture < crop.getMinSoilMoisture() || (et0 - rain) > crop.getDailyWaterNeedMm() * 0.6) {
+        if (moisture < crop.getMinSoilMoisture() || (et0 - sameDayRain) > crop.getDailyWaterNeedMm() * 0.6) {
             return new IrrigationAdviceDto(
-                    "IRRIGATE", todayEt0, todayRain, rootMoisture,
-                    String.format("Water early morning or evening — crops are losing more water (%.1f mm) than expected rain (%.1f mm), and soil is dry (%.2f m³/m³).", et0, rain, moisture),
-                    String.format("គួរស្រោចទឹកព្រឹកព្រលឹម ឬល្ងាច — ដំណាំបាត់បង់ទឹកច្រើនជាងភ្លៀង (ហួត %.1f ម.ម ទល់ភ្លៀង %.1f ម.ម) ហើយដីស្ងួត។", et0, rain)
+                    "IRRIGATE", todayEt0, todayRain, sameDayRain, rootMoisture,
+                    String.format("The weather model suggests your crop may need water: water loss today about %.1f mm against %.1f mm of rain, modelled soil moisture %.2f m³/m³. Check your field first, then water early morning or evening.", et0, sameDayRain, moisture),
+                    String.format("ម៉ូដែលអាកាសធាតុបង្ហាញថាដំណាំរបស់អ្នកអាចត្រូវការទឹក៖ ថ្ងៃនេះទឹកហួតប្រហែល %.1f mm ធៀបនឹងភ្លៀង %.1f mm សំណើមដីតាមម៉ូដែល %.2f m³/m³។ សូមពិនិត្យស្រែចម្ការជាមុន រួចស្រោចទឹកពេលព្រឹកព្រលឹម ឬល្ងាច។", et0, sameDayRain, moisture)
             );
         }
         return new IrrigationAdviceDto(
-                "OK", todayEt0, todayRain, rootMoisture,
-                "Soil moisture looks good today — check again tomorrow.",
-                "សំណើមដីល្អសម្រាប់ថ្ងៃនេះ — សូមតាមដានម្ដងទៀតថ្ងៃស្អែក។"
+                "OK", todayEt0, todayRain, sameDayRain, rootMoisture,
+                "The model shows no need to water today — check your field and look again tomorrow.",
+                "តាមម៉ូដែល ថ្ងៃនេះមិនចាំបាច់ស្រោចទឹកទេ — សូមពិនិត្យស្រែចម្ការ និងតាមដានម្ដងទៀតថ្ងៃស្អែក។"
         );
     }
 
@@ -228,8 +230,8 @@ public class AgricultureAdvisoryService {
                 adviceKh = "អាចហាលកសិផលបាន ប៉ុន្តែគួរត្រៀមតង់គ្របការពារភ្លៀងរលឹម។";
             } else {
                 rating = "POOR";
-                adviceEn = "Avoid outdoor crop drying — rain or high humidity is expected.";
-                adviceKh = "មិនគួរហាលកសិផលក្រៅផ្ទះទេ — អាចមានភ្លៀង ឬសំណើមខ្ពស់។";
+                adviceEn = "Avoid outdoor crop drying — rain is likely.";
+                adviceKh = "មិនគួរហាលកសិផលក្រៅផ្ទះទេ — ទំនងជាមានភ្លៀង។";
             }
 
             result.add(new DryingWindowDto(

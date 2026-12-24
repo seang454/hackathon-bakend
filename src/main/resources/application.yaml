@@ -154,6 +154,15 @@ app:
   odc:
     base-url: https://data.opendevelopmentcambodia.net/api/3/action
 
+  alerts:
+    safety: # every switch is explained in ALERT_SAFETY.md
+      evaluation-enabled: ${ALERTS_EVALUATION_ENABLED:true}
+      delivery-enabled: ${ALERTS_DELIVERY_ENABLED:true}
+      disabled-metrics: ${ALERTS_DISABLED_METRICS:}
+      flood-enabled: ${ALERTS_FLOOD_ENABLED:false}
+      emergency-bypass-enabled: ${ALERTS_EMERGENCY_BYPASS_ENABLED:false}
+      ai-content-enabled: ${ALERTS_AI_CONTENT_ENABLED:false}
+
   telegram:
     enabled: ${TELEGRAM_ENABLED:false}
     base-url: https://api.telegram.org

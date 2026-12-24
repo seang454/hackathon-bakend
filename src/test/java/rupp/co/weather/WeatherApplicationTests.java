@@ -14,12 +14,32 @@ import org.springframework.transaction.annotation.Transactional;
 import rupp.co.weather.features.alerts.domain.AlertRule;
 import rupp.co.weather.features.alerts.domain.WeatherAlert;
 import rupp.co.weather.features.alerts.repository.AlertRuleRepository;
-import rupp.co.weather.features.alerts.service.AlertDispatch;
 import rupp.co.weather.features.alerts.service.AlertService;
 
+import rupp.co.weather.features.alerts.repository.WeatherAlertRepository;
+import rupp.co.weather.features.alerts.safety.AlertDeliveryPolicy;
+import rupp.co.weather.features.alerts.safety.AlertLifecycleService;
+import rupp.co.weather.features.alerts.safety.AlertLifecycleService.IncidentKey;
+import rupp.co.weather.features.alerts.safety.AlertLifecycleService.Outcome;
+import rupp.co.weather.features.alerts.safety.AlertSuppressionReason;
+import rupp.co.weather.features.notification.client.TelegramBotClient;
+import rupp.co.weather.features.notification.service.NotificationService;
+
+import org.junit.jupiter.api.AfterEach;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.web.client.ResourceAccessException;
+import javax.sql.DataSource;
+import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Future;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.*;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.testcontainers.junit.jupiter.Container;
@@ -115,31 +135,209 @@ class WeatherApplicationTests {
         }
     }
 
-    @Test
-    @Transactional
-    void personalAlertVisibilityCooldownAndQueue(@Autowired AlertRuleRepository rules,
-            @Autowired AlertDispatch dispatch, @Autowired AlertService service, @Autowired JdbcTemplate jdbc) {
-        for (long owner : new long[]{101, 102}) {
-            jdbc.update("""
-                    INSERT INTO notification_subscriptions(location_code,channel,target,user_id,created_at)
-                    VALUES ('99','EMAIL','test@example.invalid',?,now())
-                    """, owner);
+    // ------------------------------------------------------------------ alert lifecycle and delivery
+
+    private static final Duration COOLDOWN = Duration.ofHours(3);
+    @MockitoBean TelegramBotClient telegram;
+    @MockitoSpyBean AlertDeliveryPolicy policy;
+    @Autowired AlertLifecycleService lifecycle;
+    @Autowired NotificationService notifications;
+    @Autowired AlertService service;
+    @Autowired WeatherAlertRepository alertRows;
+    @Autowired JdbcTemplate db;
+
+    @AfterEach void removeAlertRows() {
+        db.update("DELETE FROM alert_deliveries");
+        db.update("DELETE FROM alert_incident_state");
+        db.update("DELETE FROM notification_logs");
+        db.update("DELETE FROM weather_alerts");
+        db.update("DELETE FROM notification_subscriptions");
+        db.update("DELETE FROM alert_rules WHERE user_id IS NOT NULL");
+    }
+
+    private long subscription(String code, long user) {
+        return db.queryForObject("INSERT INTO notification_subscriptions(location_code,channel,target,user_id,created_at) "
+                + "VALUES (?,'TELEGRAM','1',?,now()) RETURNING id", Long.class, code, user);
+    }
+
+    private static WeatherAlert alert(String severity) {
+        var now = OffsetDateTime.now();
+        return WeatherAlert.builder().locationCode("120404").metric("PRECIP_MM").severity(severity).alertType("PUBLIC_HAZARD")
+                .locationNameEn("Tuek L'ak Ti Muoy, Phnom Penh").locationNameKh("ទឹកល្អក់ទី ១, រាជធានីភ្នំពេញ").provider("Open-Meteo")
+                .evidenceKind("MODEL_ESTIMATE").evidenceScope("MODEL_GRID").validFrom(now.minusHours(1)).validTo(now)
+                .messageEn("test").messageKh("test").happeningEn("test").happeningKh("test").impactEn("test").impactKh("test")
+                .solutionEn("test").solutionKh("test").triggeredAt(now).expiresAt(now.plusHours(1)).active(true).build();
+    }
+
+    private int queued() {
+        return db.queryForObject("SELECT count(*) FROM alert_deliveries", Integer.class);
+    }
+
+    // 26, 27, 28
+    @Test void cooldownIgnoresChannelsAndOnlyAHigherSeverityBreaksIt() {
+        long telegramSub = subscription("120404", 101);
+        long otherSub = subscription("120404", 102);
+        var t = OffsetDateTime.now();
+        var first = alert("MODERATE");
+        assertEquals(Outcome.NOTIFIED, lifecycle.raise(first, List.of(telegramSub), COOLDOWN, t));
+        assertEquals(Outcome.REFRESHED, lifecycle.raise(alert("MODERATE"), List.of(telegramSub), COOLDOWN, t));
+        assertEquals(Outcome.REFRESHED, lifecycle.raise(alert("MODERATE"), List.of(otherSub), COOLDOWN, t));
+        assertEquals(1, queued());
+        assertEquals(Outcome.NOTIFIED, lifecycle.raise(alert("HIGH"), List.of(telegramSub, otherSub), COOLDOWN, t));
+        assertEquals(2, queued(), "the superseded delivery is cancelled");
+        assertEquals("SUPERSEDED", alertRows.findById(first.getId()).orElseThrow().getLifecycle());
+        assertEquals(Outcome.REFRESHED, lifecycle.raise(alert("MODERATE"), List.of(telegramSub), COOLDOWN, t));
+        assertEquals(Outcome.REFRESHED, lifecycle.raise(alert("HIGH"), List.of(telegramSub), COOLDOWN, t));
+        assertEquals(Outcome.OUT_OF_ORDER, lifecycle.raise(alert("EXTREME"), List.of(telegramSub), COOLDOWN, t.minusHours(1)));
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM weather_alerts WHERE active", Integer.class));
+    }
+
+    @Test void quietHoursDoNotUseUpTheCooldown() {
+        long sub = subscription("120404", 101);
+        var t = OffsetDateTime.now();
+        assertEquals(Outcome.RECORDED, lifecycle.raise(alert("HIGH"), List.of(), COOLDOWN, t));
+        assertEquals(Outcome.NOTIFIED, lifecycle.raise(alert("HIGH"), List.of(sub), COOLDOWN, t));
+    }
+
+    // 29
+    @Test void competingInstancesCreateOneAlertAndOneDelivery() throws Exception {
+        long sub = subscription("120404", 101);
+        var t = OffsetDateTime.now();
+        try (var pool = Executors.newFixedThreadPool(8)) {
+            var start = new CountDownLatch(1);
+            var runs = new ArrayList<Future<Outcome>>();
+            for (int i = 0; i < 8; i++) {
+                runs.add(pool.submit(() -> {
+                    start.await(5, TimeUnit.SECONDS);
+                    return lifecycle.raise(alert("HIGH"), List.of(sub), COOLDOWN, t);
+                }));
+            }
+            start.countDown();
+            int notified = 0;
+            for (var run : runs) if (run.get(20, TimeUnit.SECONDS) == Outcome.NOTIFIED) notified++;
+            assertEquals(1, notified);
         }
-        for (long owner : new long[]{101, 102}) {
-            var rule = rules.saveAndFlush(AlertRule.builder().locationCode("99").metric("UV")
-                    .threshold(8).severity("HIGH").active(true).createdAt(OffsetDateTime.now()).userId(owner).build());
-            var alert = WeatherAlert.builder().ruleId(rule.getId()).locationCode("99").metric("UV").severity("HIGH")
-                    .active(true).messageEn("test").messageKh("test").triggeredAt(OffsetDateTime.now()).build();
-            assertTrue(dispatch.record(alert));
-            assertFalse(dispatch.record(alert));
-            assertEquals(owner, jdbc.queryForObject("""
-                    SELECT s.user_id FROM alert_deliveries d JOIN notification_subscriptions s
-                    ON s.id = d.subscription_id WHERE d.alert_id = ?
-                    """, Long.class, alert.getId()));
-            assertEquals(1, service.listActiveAlerts("99", owner).size());
+        assertEquals(1, queued());
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM weather_alerts", Integer.class));
+        doReturn(Optional.empty()).when(policy).check(any(), any(), any());
+        when(telegram.sendMessage(any(), any())).thenAnswer(i -> { Thread.sleep(150); return true; });
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            for (int i = 0; i < 4; i++) pool.submit(notifications::drainDeliveries);
         }
-        assertTrue(service.listActiveAlerts("99", null).isEmpty());
+        verify(telegram, times(1)).sendMessage(any(), any());
+    }
+
+    // 30, 31
+    @Test void onlyFreshEvidenceResolvesAnAlert() {
+        long sub = subscription("120404", 101);
+        var t = OffsetDateTime.now();
+        var a = alert("HIGH");
+        var key = IncidentKey.of(a);
+        lifecycle.raise(a, List.of(sub), COOLDOWN, t);
+        lifecycle.markUnverified(key, AlertSuppressionReason.SOURCE_UNAVAILABLE);
+        var row = alertRows.findById(a.getId()).orElseThrow();
+        assertEquals("UNVERIFIED", row.getLifecycle());
+        assertNull(row.getResolvedAt());
+        assertEquals(0, queued());
+        assertEquals(1, service.listActiveAlerts("120404", null).size(), "still shown, marked unconfirmed");
+        assertFalse(lifecycle.clear(key, t.minusMinutes(1)));
+        assertTrue(lifecycle.clear(key, t.plusMinutes(1)));
+        row = alertRows.findById(a.getId()).orElseThrow();
+        assertEquals("RESOLVED", row.getLifecycle());
+        assertFalse(row.isActive());
+        assertNotNull(row.getResolvedAt());
+        assertTrue(service.listActiveAlerts("120404", null).isEmpty());
+        assertEquals(Outcome.RECORDED.name(), lifecycle.raise(alert("HIGH"), List.of(sub), COOLDOWN, t.plusMinutes(2)).name(),
+                "the same severity stays quiet during the cooldown");
+    }
+
+    // 32
+    @Test void expiredAlertsLeaveTheQueueAndTheList() {
+        long sub = subscription("120404", 101);
+        var a = alert("HIGH");
+        a.setExpiresAt(OffsetDateTime.now().minusMinutes(1));
+        lifecycle.raise(a, List.of(sub), COOLDOWN, OffsetDateTime.now());
+        assertTrue(service.listActiveAlerts("120404", null).isEmpty());
+        notifications.drainDeliveries();
+        verifyNoInteractions(telegram);
+        assertEquals("WEATHER_ALERT_SUPPRESSED", db.queryForObject("SELECT event_type FROM notification_logs", String.class));
+        assertEquals(1, lifecycle.expire());
+        assertEquals("EXPIRED", alertRows.findById(a.getId()).orElseThrow().getLifecycle());
+    }
+
+    // 40
+    @Test void deliveryLogSaysWhatReallyHappened() {
+        long sub = subscription("120404", 101);
+        doReturn(Optional.empty()).when(policy).check(any(), any(), any());
+        when(telegram.sendMessage(any(), any())).thenReturn(true)
+                .thenThrow(new ResourceAccessException("x", new java.net.SocketTimeoutException()))
+                .thenThrow(new ResourceAccessException("x", new java.net.ConnectException())).thenReturn(false);
+        var t = OffsetDateTime.now();
+        for (String expected : List.of("SENT", "UNKNOWN", "", "SKIPPED")) {
+            db.update("DELETE FROM notification_logs");
+            db.update("DELETE FROM alert_deliveries");
+            lifecycle.raise(alert("HIGH"), List.of(sub), Duration.ZERO, t);
+            db.update("DELETE FROM notification_logs");
+            notifications.drainDeliveries();
+            var statuses = db.queryForList("SELECT status FROM notification_logs", String.class);
+            assertEquals(expected.isEmpty() ? List.of() : List.of(expected), statuses);
+            assertEquals(expected.isEmpty() ? 1 : 0, queued(), "only a connection failure is retried");
+        }
+        db.update("DELETE FROM notification_logs");
+        lifecycle.raise(alert("HIGH"), List.of(sub), Duration.ZERO, t);
+        db.update("DELETE FROM notification_logs");
+        db.update("UPDATE alert_deliveries SET state='SENDING', due_at=now()-interval '1 minute'");
+        notifications.drainDeliveries();
+        assertEquals("UNKNOWN", db.queryForObject("SELECT status FROM notification_logs", String.class));
+        assertEquals(1, notifications.getRecentLogs(101L, false).size());
+        assertTrue(notifications.getRecentLogs(102L, false).isEmpty());
+    }
+
+    // 38
+    @Test void personalAlertsAreVisibleToTheirOwnerOnly(@Autowired AlertRuleRepository rules) {
+        for (long owner : new long[]{101, 102}) {
+            var rule = rules.saveAndFlush(AlertRule.builder().locationCode("120404").metric("UV").threshold(8).severity("HIGH")
+                    .active(true).createdAt(OffsetDateTime.now()).userId(owner).build());
+            var a = alert("ADVISORY");
+            a.setRuleId(rule.getId());
+            a.setUserId(owner);
+            a.setAlertType("PERSONAL_REMINDER");
+            lifecycle.raise(a, List.of(), COOLDOWN, OffsetDateTime.now());
+        }
+        var advice = alert("ADVISORY");
+        advice.setUserId(101L);
+        advice.setCropCode("RICE_WET");
+        advice.setAlertType("PERSONAL_ADVISORY");
+        lifecycle.raise(advice, List.of(), COOLDOWN, OffsetDateTime.now());
+        doReturn(true).when(policy).entitled(101L);
+        assertEquals(2, service.listActiveAlerts("120404", 101L).size());
+        doReturn(false).when(policy).entitled(101L);
+        assertEquals(1, service.listActiveAlerts("120404", 101L).size(), "paid advice disappears with the plan");
+        assertEquals(1, service.listActiveAlerts("120404", 102L).size());
+        assertTrue(service.listActiveAlerts("120404", null).isEmpty());
         assertTrue(service.listActiveAlerts(null, 103L).isEmpty());
-        assertEquals(1, service.listActiveAlerts("99", 101L).size());
+    }
+
+    @Test void migrationWithdrawsUnverifiedLegacyAlertsAndKeepsTheAuditTrail(@Autowired DataSource source) {
+        var before = Flyway.configure().dataSource(source).schemas("legacy").target("15").load();
+        before.migrate();
+        db.update("INSERT INTO legacy.weather_alerts(location_code,metric,observed_value,severity,message_en,message_kh,triggered_at,active) VALUES "
+                + "('12','FLOOD',45000,'EXTREME','x','x',now(),true), ('12','TEMP_C',39,'HIGH','x','x',now(),true), ('12','FLOOD',2100,'EXTREME','x','x',now(),false)");
+        db.update("INSERT INTO legacy.notification_subscriptions(location_code,channel,target,user_id,created_at) VALUES ('12','EMAIL','a@example.invalid',5,now())");
+        db.update("INSERT INTO legacy.alert_deliveries(alert_id,subscription_id) SELECT a.id, s.id FROM legacy.weather_alerts a, legacy.notification_subscriptions s WHERE a.active");
+        db.update("INSERT INTO legacy.notification_logs(subscription_id,channel,target,message,status,sent_at) SELECT id,'EMAIL','a@example.invalid',"
+                + "'EMAIL weather alerts connected for location 12.','SENT',now() FROM legacy.notification_subscriptions");
+        db.update("INSERT INTO legacy.alert_rules(location_code,metric,threshold,severity,created_at,user_id) VALUES ('12','TEMP_C',38,'HIGH',now(),5), ('12','TEMP_C',37,'HIGH',now(),NULL)");
+
+        Flyway.configure().dataSource(source).schemas("legacy").load().migrate();
+
+        assertEquals(3, db.queryForObject("SELECT count(*) FROM legacy.weather_alerts", Integer.class));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM legacy.weather_alerts WHERE active", Integer.class));
+        assertEquals(2, db.queryForObject("SELECT count(*) FROM legacy.weather_alerts WHERE resolution_reason='LEGACY_UNVERIFIED_FLOOD'", Integer.class));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM legacy.alert_deliveries", Integer.class));
+        assertEquals(2, db.queryForObject("SELECT count(*) FROM legacy.notification_logs WHERE event_type='WEATHER_ALERT_SUPPRESSED' AND user_id=5", Integer.class));
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM legacy.notification_logs WHERE event_type='SUBSCRIPTION_CONNECTED'", Integer.class));
+        assertEquals(2, db.queryForObject("SELECT count(*) FROM legacy.alert_rules WHERE active", Integer.class), "only the four seeded rules are switched off");
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM legacy.flood_baselines", Integer.class));
     }
 }
