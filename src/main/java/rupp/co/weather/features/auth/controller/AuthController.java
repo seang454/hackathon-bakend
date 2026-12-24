@@ -56,11 +56,15 @@ public class AuthController {
     }
 
     @PostMapping("/telegram/start")
-    @Operation(summary = "Start 1-Tap Telegram Bot deep-link login and return t.me/CambodiaWeatherAlertBot?start=login_<token>")
-    public Map<String, Object> startTelegramBotLogin(@RequestBody(required = false) Map<String, String> body) {
+    @Operation(summary = "Start 1-Tap Telegram Bot deep-link login (or link Telegram to the current signed-in account)")
+    public Map<String, Object> startTelegramBotLogin(
+            @AuthenticationPrincipal JwtService.JwtPrincipal principal,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
         String locationCode = body != null ? body.get("locationCode") : null;
         String preferredLang = body != null ? body.get("preferredLang") : "km";
-        return telegramBotLoginService.startLogin(locationCode, preferredLang);
+        Long linkUserId = principal != null ? principal.userId() : null;
+        return telegramBotLoginService.startLogin(locationCode, preferredLang, linkUserId);
     }
 
     @GetMapping("/telegram/status/{token}")

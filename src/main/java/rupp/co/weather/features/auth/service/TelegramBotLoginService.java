@@ -56,6 +56,10 @@ public class TelegramBotLoginService {
     }
 
     public Map<String, Object> startLogin(String locationCode, String preferredLang) {
+        return startLogin(locationCode, preferredLang, null);
+    }
+
+    public Map<String, Object> startLogin(String locationCode, String preferredLang, Long linkUserId) {
         if (!telegramProperties.isEnabled() || telegramProperties.getBotToken() == null || telegramProperties.getBotToken().isBlank()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Telegram bot login is not configured on the server");
         }
@@ -65,8 +69,8 @@ public class TelegramBotLoginService {
         Instant expiresAt = Instant.now().plusSeconds(600);
 
         jdbc.update(
-                "INSERT INTO telegram_login_sessions (token, location_code, preferred_lang, status, expires_at) VALUES (?, ?, ?, 'PENDING', ?)",
-                token, cleanLoc, lang, Timestamp.from(expiresAt)
+                "INSERT INTO telegram_login_sessions (token, location_code, preferred_lang, link_user_id, status, expires_at) VALUES (?, ?, ?, ?, 'PENDING', ?)",
+                token, cleanLoc, lang, linkUserId, Timestamp.from(expiresAt)
         );
         // Clean up old expired sessions opportunistically
         jdbc.update("DELETE FROM telegram_login_sessions WHERE expires_at < NOW() - INTERVAL '1 hour'");
@@ -88,7 +92,7 @@ public class TelegramBotLoginService {
             return Map.of("status", "EXPIRED");
         }
         List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT status, user_id, full_name, role, preferred_lang, telegram_chat_id, jwt_token, expires_at FROM telegram_login_sessions WHERE token = ?",
+                "SELECT status, user_id, link_user_id, full_name, role, preferred_lang, telegram_chat_id, jwt_token, error_message, expires_at FROM telegram_login_sessions WHERE token = ?",
                 token
         );
         if (rows.isEmpty()) {
@@ -100,17 +104,27 @@ public class TelegramBotLoginService {
         if (expiresAt != null && expiresAt.toInstant().isBefore(Instant.now())) {
             return Map.of("status", "EXPIRED");
         }
+        if ("FAILED".equals(status)) {
+            jdbc.update("UPDATE telegram_login_sessions SET status = 'CONSUMED' WHERE token = ? AND status = 'FAILED'", token);
+            Map<String, Object> err = new LinkedHashMap<>();
+            err.put("status", "FAILED");
+            err.put("message", row.get("error_message") != null ? row.get("error_message") : "Could not link Telegram account.");
+            return err;
+        }
         if ("APPROVED".equals(status)) {
-            // Concurrent polls may have read the same row. Only the winning update releases the JWT.
+            boolean isLink = row.get("link_user_id") != null;
+            // Concurrent polls may have read the same row. Only the winning update releases the result.
             int claimed = jdbc.update("""
                     UPDATE telegram_login_sessions SET status = 'CONSUMED', jwt_token = NULL
                     WHERE token = ? AND status = 'APPROVED' AND expires_at > clock_timestamp()
-                      AND jwt_token IS NOT NULL
+                      AND (link_user_id IS NOT NULL OR jwt_token IS NOT NULL)
                     """, token);
             if (claimed != 1) return Map.of("status", "EXPIRED");
             Map<String, Object> resp = new LinkedHashMap<>();
-            resp.put("status", "APPROVED");
-            resp.put("token", row.get("jwt_token"));
+            resp.put("status", isLink ? "LINKED" : "APPROVED");
+            if (!isLink) {
+                resp.put("token", row.get("jwt_token"));
+            }
             resp.put("userId", row.get("user_id"));
             resp.put("fullName", row.get("full_name"));
             resp.put("role", row.get("role"));
@@ -177,9 +191,11 @@ public class TelegramBotLoginService {
             return;
         }
         // Serialize approval across pods, and release the connection before contacting Telegram.
+        final String[] linkError = new String[1];
+        final boolean[] wasLink = new boolean[1];
         AuthResponseDto auth = transactions.execute(tx -> {
             var rows = jdbc.queryForList("""
-                    SELECT location_code, preferred_lang FROM telegram_login_sessions
+                    SELECT location_code, preferred_lang, link_user_id FROM telegram_login_sessions
                     WHERE token = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
                     FOR UPDATE
                     """, loginToken);
@@ -187,6 +203,30 @@ public class TelegramBotLoginService {
             var row = rows.getFirst();
             String loc = (String) row.get("location_code");
             String language = (String) row.get("preferred_lang");
+            Number linkNum = (Number) row.get("link_user_id");
+            if (linkNum != null) {
+                wasLink[0] = true;
+                try {
+                    var linked = authService.linkTelegramChatId(linkNum.longValue(), chatId, loc, language);
+                    int approved = jdbc.update("""
+                            UPDATE telegram_login_sessions SET status = 'APPROVED', user_id = ?, full_name = ?,
+                                role = ?, telegram_chat_id = ?, jwt_token = NULL
+                            WHERE token = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                            """, linked.userId(), linked.fullName(), linked.role(), chatId, loginToken);
+                    if (approved != 1) {
+                        tx.setRollbackOnly();
+                        return null;
+                    }
+                    return linked;
+                } catch (ApiException ex) {
+                    linkError[0] = ex.getMessage();
+                    jdbc.update("""
+                            UPDATE telegram_login_sessions SET status = 'FAILED', error_message = ?
+                            WHERE token = ? AND status = 'PENDING'
+                            """, ex.getMessage(), loginToken);
+                    return null;
+                }
+            }
             var account = authService.completeTelegramBotLogin(chatId, displayName, loc, language);
             int approved = jdbc.update("""
                     UPDATE telegram_login_sessions SET status = 'APPROVED', user_id = ?, full_name = ?,
@@ -199,14 +239,25 @@ public class TelegramBotLoginService {
             }
             return account;
         });
+        if (linkError[0] != null) {
+            safeReply(chatId, "⚠️ មិនអាចភ្ជាប់ Telegram បានទេ៖ " + linkError[0] + "\nCould not link Telegram: " + linkError[0]);
+            return;
+        }
         if (auth == null) {
             safeReply(chatId, "តំណនេះបានផុតកំណត់ ឬបានប្រើរួច។\nThis login link was already used or expired.");
             return;
         }
         String lang = auth.preferredLang();
-        String msg = "en".equals(lang)
-                ? "✅ Signed in to Cambodia Weather as " + auth.fullName() + "!\nAutomatic Telegram weather alerts are now active for your account. You can return to your browser."
-                : "✅ បានចូលគណនី Cambodia Weather ដោយជោគជ័យ (" + auth.fullName() + ")!\nការព្រមានអាកាសធាតុស្វ័យប្រវត្តិតាម Telegram ត្រូវបានបើករួចរាល់។ សូមត្រឡប់ទៅគេហទំព័រវិញ។";
+        String msg;
+        if (wasLink[0]) {
+            msg = "en".equals(lang)
+                    ? "✅ Telegram linked to your Cambodia Weather account (" + auth.fullName() + ")!\nAutomatic Telegram weather alerts are now active alongside your existing settings."
+                    : "✅ បានភ្ជាប់ Telegram ទៅគណនី Cambodia Weather របស់អ្នក (" + auth.fullName() + ") ដោយជោគជ័យ!\nការព្រមានអាកាសធាតុតាម Telegram ត្រូវបានបើករួចរាល់។";
+        } else {
+            msg = "en".equals(lang)
+                    ? "✅ Signed in to Cambodia Weather as " + auth.fullName() + "!\nAutomatic Telegram weather alerts are now active for your account. You can return to your browser."
+                    : "✅ បានចូលគណនី Cambodia Weather ដោយជោគជ័យ (" + auth.fullName() + ")!\nការព្រមានអាកាសធាតុស្វ័យប្រវត្តិតាម Telegram ត្រូវបានបើករួចរាល់។ សូមត្រឡប់ទៅគេហទំព័រវិញ។";
+        }
         safeReply(chatId, msg);
     }
 
