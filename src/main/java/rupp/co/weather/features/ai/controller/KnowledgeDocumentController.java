@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 import rupp.co.weather.features.ai.dto.KnowledgeDocumentDto;
 import rupp.co.weather.features.ai.service.KnowledgeIngestionService;
+import rupp.co.weather.features.auth.service.JwtService;
 
 import java.util.List;
 import java.util.Map;
@@ -34,9 +35,9 @@ public class KnowledgeDocumentController {
             @RequestParam(required = false) String title,
             @RequestParam(defaultValue = "AGRICULTURE") String category,
             @RequestParam(required = false) String cropCode,
-            Authentication authentication
+            @AuthenticationPrincipal JwtService.JwtPrincipal principal
     ) {
-        Long userId = (authentication != null && authentication.getPrincipal() instanceof Long id) ? id : null;
+        Long userId = principal != null ? principal.userId() : null;
         return ingestionService.ingestPdf(file, title, category, cropCode, userId);
     }
 

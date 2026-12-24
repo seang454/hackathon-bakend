@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,6 +53,7 @@ public class AuthService {
     private final NotificationService notificationService;
     private final TelegramBotClient telegramBotClient;
     private final RestClient externalRestClient;
+    private final JdbcTemplate jdbc;
 
     @Value("${app.security.auto-promote-first-admin:false}")
     private boolean autoPromoteFirstAdmin;
@@ -244,11 +246,14 @@ public class AuthService {
         if (!"true".equalsIgnoreCase(verified) && !info.path("email_verified").asBoolean(false)) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Google account email is not verified");
         }
-        if (googleClientId != null && !googleClientId.isBlank()) {
-            String aud = info.path("aud").asString("");
-            if (!googleClientId.trim().equals(aud)) {
-                throw new ApiException(HttpStatus.UNAUTHORIZED, "Google token audience mismatch");
-            }
+        if (googleClientId == null || googleClientId.isBlank()) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Google Sign-In is not configured on the server");
+        }
+        String aud = info.path("aud").asString("");
+        String iss = info.path("iss").asString("");
+        if (!googleClientId.trim().equals(aud)
+                || (!"https://accounts.google.com".equals(iss) && !"accounts.google.com".equals(iss))) {
+            throw new ApiException(HttpStatus.UNAUTHORIZED, "Google token audience or issuer mismatch");
         }
         return info;
     }
@@ -366,7 +371,10 @@ public class AuthService {
         return favoriteRepository.findByUserIdOrderByCreatedAtDesc(userId);
     }
 
+    @Transactional
     public FavoriteLocation addFavorite(Long userId, FavoriteLocationRequestDto req) {
+        // Serialize concurrent favorite additions per user to prevent TOCTOU quota bypass
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtextextended(?, 0))", rs -> {}, "fav:" + userId);
         SubscriptionPlan plan = billingService.getEffectivePlan(userId);
         long currentCount = favoriteRepository.countByUserId(userId);
         if (currentCount >= plan.getMaxFavoriteLocations()) {

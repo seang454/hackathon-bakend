@@ -22,6 +22,7 @@ import java.util.List;
 public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
+    private final AuthRateLimitFilter authRateLimitFilter;
 
     @Value("${app.security.cors.allowed-origins:http://localhost:3000,http://localhost:5173}")
     private String allowedOrigins;
@@ -39,6 +40,9 @@ public class SecurityConfig {
                                 "/api/v1/ai/documents/**",
                                 "/api/v1/alerts/evaluate",
                                 "/api/v1/notifications/test",
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs/**",
                                 "/actuator/caches",
                                 "/actuator/info"
                         ).hasRole("ADMIN")
@@ -57,8 +61,7 @@ public class SecurityConfig {
                                 "/api/v1/ai/history"
                         ).authenticated()
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC, jakarta.servlet.DispatcherType.ERROR).permitAll()
-                        .requestMatchers("/actuator/health", "/actuator/health/**", "/error",
-                                "/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**").permitAll()
+                        .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
                                 "/api/v1/weather/**", "/api/v1/locations/**", "/api/v1/map/**",
                                 "/api/v1/agriculture/**", "/api/v1/analytics/**", "/api/v1/alerts",
@@ -71,6 +74,7 @@ public class SecurityConfig {
                                 "/api/v1/ai/ask", "/api/v1/ai/ask-stream").permitAll()
                         .anyRequest().denyAll()
                 )
+                .addFilterBefore(authRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
     }

@@ -67,12 +67,16 @@ public class NotificationService {
             throw ApiException.badRequest("Language must be km or en");
         }
 
-        // Enforce strictly 1 Email and 1 Telegram per user account, and no cross-account sharing
+        // Enforce strictly 1 verified Email and 1 verified Telegram per account (no unverified hijacking)
         if (userId != null) {
-            User user = userRepository.findById(userId).orElse(null);
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> ApiException.notFound("User not found"));
             if ("EMAIL".equals(channel)) {
-                if (user != null && user.getEmail() != null && !user.getEmail().isBlank()
-                        && !user.getEmail().equalsIgnoreCase(target)) {
+                if (user.getEmail() == null || user.getEmail().isBlank()) {
+                    throw new ApiException(HttpStatus.FORBIDDEN,
+                            "Please link and verify your email via Google Sign-In before enabling Email alerts.");
+                }
+                if (!user.getEmail().equalsIgnoreCase(target)) {
                     throw new ApiException(HttpStatus.CONFLICT,
                             "Only one email address is allowed per account. Please use your linked email.");
                 }
@@ -85,13 +89,12 @@ public class NotificationService {
                     throw new ApiException(HttpStatus.CONFLICT,
                             "This email address is already linked to another account.");
                 }
-                if (user != null && (user.getEmail() == null || user.getEmail().isBlank())) {
-                    user.setEmail(target);
-                    userRepository.save(user);
-                }
             } else {
-                if (user != null && user.getTelegramChatId() != null && !user.getTelegramChatId().isBlank()
-                        && !user.getTelegramChatId().equals(target)) {
+                if (user.getTelegramChatId() == null || user.getTelegramChatId().isBlank()) {
+                    throw new ApiException(HttpStatus.FORBIDDEN,
+                            "Please connect your Telegram account via @CambodiaWeatherAlertBot before enabling Telegram alerts.");
+                }
+                if (!user.getTelegramChatId().equals(target)) {
                     throw new ApiException(HttpStatus.CONFLICT,
                             "Only one Telegram account is allowed per account. Please use your linked Telegram.");
                 }
@@ -103,10 +106,6 @@ public class NotificationService {
                 if (subscriptionRepository.existsByChannelAndTargetIgnoreCaseAndActiveTrueAndUserIdNot(channel, target, userId)) {
                     throw new ApiException(HttpStatus.CONFLICT,
                             "This Telegram account is already linked to another user.");
-                }
-                if (user != null && (user.getTelegramChatId() == null || user.getTelegramChatId().isBlank())) {
-                    user.setTelegramChatId(target);
-                    userRepository.save(user);
                 }
             }
 
