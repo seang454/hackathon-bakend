@@ -107,5 +107,16 @@ class NotificationServiceTest {
 
         service.unsubscribe(21L, false, 2L);
         assertEquals("999111", tgOnlyUser.getTelegramChatId());
+
+        // Disconnecting Email alerts NEVER removes email from the user account
+        var emailSub = rupp.co.weather.features.notification.domain.NotificationSubscription.builder()
+                .id(3L).userId(22L).channel("EMAIL").target("keep@gmail.com").locationCode("12").active(true).build();
+        var emailTgUser = User.builder().id(22L).email("keep@gmail.com").telegramChatId("555666").build();
+        when(subs.findById(3L)).thenReturn(Optional.of(emailSub));
+        when(subs.findByUserIdAndActiveTrueOrderByCreatedAtDesc(22L)).thenReturn(java.util.List.of());
+        when(users.findById(22L)).thenReturn(Optional.of(emailTgUser));
+
+        service.unsubscribe(22L, false, 3L);
+        assertEquals("keep@gmail.com", emailTgUser.getEmail());
     }
 }

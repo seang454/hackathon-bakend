@@ -198,25 +198,21 @@ public class NotificationService {
         sub.setActive(false);
         subscriptionRepository.save(sub);
 
-        // If this user has no other active subscriptions for the same channel, safely unlink
-        // that identity from their account ONLY if they still have another login method.
+        // Never remove user.email from the database so Email/Password & Google login always
+        // return to the same account. Only unlink telegramChatId if another login method exists.
         Long ownerId = sub.getUserId();
-        if (ownerId != null) {
-            String channel = sub.getChannel();
-            boolean stillHasChannel = subscriptionRepository.findByUserIdAndActiveTrueOrderByCreatedAtDesc(ownerId)
+        if (ownerId != null && "TELEGRAM".equalsIgnoreCase(sub.getChannel())) {
+            boolean stillHasTg = subscriptionRepository.findByUserIdAndActiveTrueOrderByCreatedAtDesc(ownerId)
                     .stream()
-                    .anyMatch(s -> channel.equalsIgnoreCase(s.getChannel()));
-            if (!stillHasChannel) {
+                    .anyMatch(s -> "TELEGRAM".equalsIgnoreCase(s.getChannel()));
+            if (!stillHasTg) {
                 userRepository.findById(ownerId).ifPresent(user -> {
                     boolean hasEmail = user.getEmail() != null && !user.getEmail().isBlank();
                     boolean hasPhone = user.getPhone() != null && !user.getPhone().isBlank();
                     boolean hasTg = user.getTelegramChatId() != null && !user.getTelegramChatId().isBlank();
 
-                    if ("TELEGRAM".equalsIgnoreCase(channel) && hasTg && (hasEmail || hasPhone)) {
+                    if (hasTg && (hasEmail || hasPhone)) {
                         user.setTelegramChatId(null);
-                        userRepository.save(user);
-                    } else if ("EMAIL".equalsIgnoreCase(channel) && hasEmail && (hasTg || hasPhone)) {
-                        user.setEmail(null);
                         userRepository.save(user);
                     }
                 });
