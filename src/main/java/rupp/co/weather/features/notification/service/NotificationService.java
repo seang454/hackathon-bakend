@@ -85,10 +85,11 @@ public class NotificationService {
                     throw new ApiException(HttpStatus.CONFLICT,
                             "This email address is already linked to another account.");
                 }
-                if (subscriptionRepository.existsByChannelAndTargetIgnoreCaseAndActiveTrueAndUserIdNot(channel, target, userId)) {
-                    throw new ApiException(HttpStatus.CONFLICT,
-                            "This email address is already linked to another account.");
-                }
+                // Deactivate any stale/orphaned subscription rows left on other accounts for this verified owner's email
+                jdbc.update(
+                        "UPDATE notification_subscriptions SET active = false WHERE channel = 'EMAIL' AND lower(target) = lower(?) AND user_id <> ? AND active = true",
+                        target, userId
+                );
             } else {
                 if (user.getTelegramChatId() == null || user.getTelegramChatId().isBlank()) {
                     throw new ApiException(HttpStatus.FORBIDDEN,
@@ -103,10 +104,11 @@ public class NotificationService {
                     throw new ApiException(HttpStatus.CONFLICT,
                             "This Telegram account is already linked to another user.");
                 }
-                if (subscriptionRepository.existsByChannelAndTargetIgnoreCaseAndActiveTrueAndUserIdNot(channel, target, userId)) {
-                    throw new ApiException(HttpStatus.CONFLICT,
-                            "This Telegram account is already linked to another user.");
-                }
+                // Deactivate any stale/orphaned subscription rows left on other accounts for this verified owner's Telegram
+                jdbc.update(
+                        "UPDATE notification_subscriptions SET active = false WHERE channel = 'TELEGRAM' AND target = ? AND user_id <> ? AND active = true",
+                        target, userId
+                );
             }
 
             List<NotificationSubscription> existingSubs = subscriptionRepository.findByUserIdAndActiveTrueOrderByCreatedAtDesc(userId);
