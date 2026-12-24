@@ -61,6 +61,12 @@ resources:
     memory: 1536Mi
 
 probes:
+  # Up to 5 minutes to start. Liveness and readiness checks wait until this one succeeds.
+  startup:
+    path: /actuator/health/liveness
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 30
   liveness:
     path: /actuator/health/liveness
     initialDelaySeconds: 45
