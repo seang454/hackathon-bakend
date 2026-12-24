@@ -125,7 +125,7 @@ backend:
 
   image:
     repository: ghcr.io/seang454/hackathon-bakend
-    tag: "c27e537"
+    tag: "468536c"
     pullPolicy: IfNotPresent
 
   imagePullSecrets: []
