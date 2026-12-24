@@ -86,7 +86,7 @@ public class AuthService {
                     .passwordHash(passwordEncoder.encode(req.password()))
                     .role(role)
                     .preferredLang(lang)
-                    .telegramChatId(DataCleaner.cleanText(req.telegramChatId()))
+                    // Telegram identity is assigned only after verified Telegram login.
                     .createdAt(OffsetDateTime.now())
                     .build());
         } catch (DataIntegrityViolationException ex) {

@@ -1,6 +1,6 @@
 package rupp.co.weather.features.auth.service;
 
-import jakarta.annotation.PostConstruct;
+import org.springframework.transaction.support.TransactionTemplate;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
@@ -39,24 +39,7 @@ public class TelegramBotLoginService {
     private final TelegramBotClient telegramBotClient;
     private final AuthService authService;
 
-    @PostConstruct
-    public void ensureTable() {
-        jdbc.execute("""
-                CREATE TABLE IF NOT EXISTS telegram_login_sessions (
-                    token VARCHAR(64) PRIMARY KEY,
-                    location_code VARCHAR(16),
-                    preferred_lang VARCHAR(8) NOT NULL DEFAULT 'km',
-                    status VARCHAR(16) NOT NULL DEFAULT 'PENDING',
-                    user_id BIGINT,
-                    full_name VARCHAR(150),
-                    role VARCHAR(30),
-                    telegram_chat_id VARCHAR(64),
-                    jwt_token TEXT,
-                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    expires_at TIMESTAMPTZ NOT NULL
-                )
-                """);
-    }
+    private final TransactionTemplate transactions;
 
     @EventListener(ApplicationReadyEvent.class)
     public void registerWebhookOnStartup() {
@@ -68,12 +51,12 @@ public class TelegramBotLoginService {
         try {
             telegramBotClient.setWebhook(telegramProperties.getWebhookUrl(), computeWebhookSecret());
         } catch (Exception ex) {
-            log.warn("Could not auto-register Telegram webhook on startup: {}", ex.getMessage());
+            log.warn("Could not auto-register Telegram webhook on startup ({})", ex.getClass().getSimpleName());
         }
     }
 
     public Map<String, Object> startLogin(String locationCode, String preferredLang) {
-        if (telegramProperties.getBotToken() == null || telegramProperties.getBotToken().isBlank()) {
+        if (!telegramProperties.isEnabled() || telegramProperties.getBotToken() == null || telegramProperties.getBotToken().isBlank()) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "Telegram bot login is not configured on the server");
         }
         String token = UUID.randomUUID().toString().replace("-", "");
@@ -118,7 +101,13 @@ public class TelegramBotLoginService {
             return Map.of("status", "EXPIRED");
         }
         if ("APPROVED".equals(status)) {
-            jdbc.update("UPDATE telegram_login_sessions SET status = 'CONSUMED', jwt_token = NULL WHERE token = ?", token);
+            // Concurrent polls may have read the same row. Only the winning update releases the JWT.
+            int claimed = jdbc.update("""
+                    UPDATE telegram_login_sessions SET status = 'CONSUMED', jwt_token = NULL
+                    WHERE token = ? AND status = 'APPROVED' AND expires_at > clock_timestamp()
+                      AND jwt_token IS NOT NULL
+                    """, token);
+            if (claimed != 1) return Map.of("status", "EXPIRED");
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("status", "APPROVED");
             resp.put("token", row.get("jwt_token"));
@@ -137,9 +126,9 @@ public class TelegramBotLoginService {
 
     public void handleWebhookUpdate(String secretHeader, JsonNode update) {
         String expected = computeWebhookSecret();
-        if (expected != null && (secretHeader == null || !MessageDigest.isEqual(
+        if (!telegramProperties.isEnabled() || expected == null || secretHeader == null || !MessageDigest.isEqual(
                 expected.getBytes(StandardCharsets.UTF_8),
-                secretHeader.getBytes(StandardCharsets.UTF_8)))) {
+                secretHeader.getBytes(StandardCharsets.UTF_8))) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid Telegram webhook secret");
         }
         if (update == null || !update.has("message")) {
@@ -163,6 +152,8 @@ public class TelegramBotLoginService {
 
         if (text.startsWith("/start login_")) {
             String loginToken = text.substring("/start login_".length()).trim().split("\\s+")[0];
+            if (!"private".equals(message.path("chat").path("type").asString(""))
+                    || from.path("id").asLong(0L) != chatIdNum) return;
             approveLoginToken(loginToken, chatId, displayName);
             return;
         }
@@ -176,7 +167,7 @@ public class TelegramBotLoginService {
                                 + "Welcome to Cambodia Weather Alert! Visit https://weather-forecast.seang.shop/sign-in and tap 'Continue with Telegram' to connect your account."
                 );
             } catch (Exception ex) {
-                log.warn("Failed to send /start greeting to {}: {}", chatId, ex.getMessage());
+                log.warn("Failed to send /start greeting ({})", ex.getClass().getSimpleName());
             }
         }
     }
@@ -185,31 +176,34 @@ public class TelegramBotLoginService {
         if (!loginToken.matches("^[a-f0-9]{16,64}$")) {
             return;
         }
-        List<Map<String, Object>> rows = jdbc.queryForList(
-                "SELECT location_code, preferred_lang, status, expires_at FROM telegram_login_sessions WHERE token = ?",
-                loginToken
-        );
-        if (rows.isEmpty()) {
-            safeReply(chatId, "តំណភ្ជាប់ចូលគណនីនេះផុតកំណត់ហើយ។ សូមសាកម្ដងទៀតនៅលើគេហទំព័រ។\nThis login link has expired. Please try again on the website.");
+        // Serialize approval across pods, and release the connection before contacting Telegram.
+        AuthResponseDto auth = transactions.execute(tx -> {
+            var rows = jdbc.queryForList("""
+                    SELECT location_code, preferred_lang FROM telegram_login_sessions
+                    WHERE token = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                    FOR UPDATE
+                    """, loginToken);
+            if (rows.isEmpty()) return null;
+            var row = rows.getFirst();
+            String loc = (String) row.get("location_code");
+            String language = (String) row.get("preferred_lang");
+            var account = authService.completeTelegramBotLogin(chatId, displayName, loc, language);
+            int approved = jdbc.update("""
+                    UPDATE telegram_login_sessions SET status = 'APPROVED', user_id = ?, full_name = ?,
+                        role = ?, telegram_chat_id = ?, jwt_token = ?
+                    WHERE token = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                    """, account.userId(), account.fullName(), account.role(), chatId, account.token(), loginToken);
+            if (approved != 1) {
+                tx.setRollbackOnly();
+                return null;
+            }
+            return account;
+        });
+        if (auth == null) {
+            safeReply(chatId, "តំណនេះបានផុតកំណត់ ឬបានប្រើរួច។\nThis login link was already used or expired.");
             return;
         }
-        Map<String, Object> row = rows.getFirst();
-        Timestamp expiresAt = (Timestamp) row.get("expires_at");
-        if (!"PENDING".equals(row.get("status")) || (expiresAt != null && expiresAt.toInstant().isBefore(Instant.now()))) {
-            safeReply(chatId, "តំណភ្ជាប់ចូលគណនីនេះត្រូវបានប្រើ ឬផុតកំណត់ហើយ។\nThis login link was already used or expired.");
-            return;
-        }
-
-        String locationCode = row.get("location_code") != null ? String.valueOf(row.get("location_code")) : null;
-        String lang = row.get("preferred_lang") != null ? String.valueOf(row.get("preferred_lang")) : "km";
-
-        AuthResponseDto auth = authService.completeTelegramBotLogin(chatId, displayName, locationCode, lang);
-
-        jdbc.update(
-                "UPDATE telegram_login_sessions SET status = 'APPROVED', user_id = ?, full_name = ?, role = ?, telegram_chat_id = ?, jwt_token = ? WHERE token = ?",
-                auth.userId(), auth.fullName(), auth.role(), chatId, auth.token(), loginToken
-        );
-
+        String lang = auth.preferredLang();
         String msg = "en".equals(lang)
                 ? "✅ Signed in to Cambodia Weather as " + auth.fullName() + "!\nAutomatic Telegram weather alerts are now active for your account. You can return to your browser."
                 : "✅ បានចូលគណនី Cambodia Weather ដោយជោគជ័យ (" + auth.fullName() + ")!\nការព្រមានអាកាសធាតុស្វ័យប្រវត្តិតាម Telegram ត្រូវបានបើករួចរាល់។ សូមត្រឡប់ទៅគេហទំព័រវិញ។";
@@ -220,7 +214,7 @@ public class TelegramBotLoginService {
         try {
             telegramBotClient.sendMessage(chatId, text);
         } catch (Exception ex) {
-            log.warn("Failed to send Telegram login confirmation to {}: {}", chatId, ex.getMessage());
+            log.warn("Failed to send Telegram login confirmation ({})", ex.getClass().getSimpleName());
         }
     }
 

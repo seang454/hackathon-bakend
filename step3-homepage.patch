@@ -1,0 +1,436 @@
+diff --git a/frontend/src/components/layout/AppShell/AppShell.tsx b/frontend/src/components/layout/AppShell/AppShell.tsx
+index 7498a08..5b419c8 100644
+--- a/frontend/src/components/layout/AppShell/AppShell.tsx
++++ b/frontend/src/components/layout/AppShell/AppShell.tsx
+@@ -83,7 +83,10 @@ function Brand({ showTag = false }: { showTag?: boolean }) {
+         <path d="M9.700 20.500l.5-10h1l.6 10zM10.700 3l1.200 3.200 3.300-.9-1.900 2.900 2.900 1.800-3.400.4.5 3.400-2.600-2.200-2.600 2.200.5-3.400-3.400-.4 2.900-1.800L6.200 5.300l3.300.9z" fill="#06222b" />
+       </svg>
+       <span className="min-w-0">
+-        <span className="block truncate text-[15px] font-semibold leading-tight">{t.L('Cambodia weather', 'អាកាសធាតុកម្ពុជា')}</span>
++        <span className="block truncate text-[15px] font-semibold leading-normal">
++          <span className="max-[420px]:sr-only min-[460px]:hidden">{t.L('Weather', 'អាកាសធាតុ')}</span>
++          <span className="hidden min-[460px]:inline">{t.L('Cambodia weather', 'អាកាសធាតុកម្ពុជា')}</span>
++        </span>
+         {showTag && (
+           <span className="block truncate text-[11px] font-medium text-fg2">
+             {t.L('Live weather · AI Advisor', 'អាកាសធាតុផ្ទាល់ · AI')}
+diff --git a/frontend/src/features/home/components/V3HomePage/V3ForecastCard.tsx b/frontend/src/features/home/components/V3HomePage/V3ForecastCard.tsx
+index c69d09d..f6a3f38 100644
+--- a/frontend/src/features/home/components/V3HomePage/V3ForecastCard.tsx
++++ b/frontend/src/features/home/components/V3HomePage/V3ForecastCard.tsx
+@@ -17,18 +17,18 @@ import type { WeatherState } from '@/providers/WeatherProvider';
+ export function V3ForecastCard({ home }: { home: WeatherState }) {
+   const { t } = useLanguage();
+   const { days, drill, forecastLoading, forecast } = home;
+-  const [selected, setSelected] = useState<number | null>(1);
++  const [selected, setSelected] = useState<number | null>(null);
+   const visibleDays = days?.slice(0, 7) ?? [];
+ 
+   return (
+     <section
+-      aria-label={t.L('Next 7 days', '៧ ថ្ងៃខាងមុខ')}
+-      className="glass-card rounded-[28px] p-5 text-fg"
++      aria-label={t.L('Daily forecast', 'ការព្យាករណ៍ប្រចាំថ្ងៃ')}
++      className="glass-card rounded-[24px] p-4 sm:rounded-[28px] sm:p-5 text-fg"
+     >
+-      <div className="mb-3 flex items-baseline justify-between gap-3">
+-        <h2 className="text-[18px] font-semibold leading-normal">{t.L('Next 7 days', '៧ ថ្ងៃខាងមុខ')}</h2>
++      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
++        <h2 className="text-[18px] font-semibold leading-normal">{t.L('Daily forecast', 'ការព្យាករណ៍ប្រចាំថ្ងៃ')}</h2>
+         <p className="text-[13px] font-medium text-fg2">
+-          {drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ') : t.L('Live', 'ផ្ទាល់')}
++          {drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ') : t.L('High / low', 'ខ្ពស់ / ទាប')}
+         </p>
+       </div>
+ 
+@@ -93,12 +93,12 @@ function DayRow({
+         aria-expanded={open}
+         aria-controls={id}
+         onClick={onToggle}
+-        className={`v2-press flex w-full items-center gap-3 rounded-[22px] p-3 text-left transition-colors ${
++        className={`v2-press flex w-full items-center gap-2 rounded-[22px] px-2 py-3 sm:gap-3 sm:px-3 text-left transition-colors ${
+           open ? 'bg-accent text-on-accent' : 'hover:bg-well/70'
+         }`}
+       >
+         <span
+-          className={`grid size-11 shrink-0 place-items-center rounded-full ${
++          className={`grid size-9 sm:size-11 shrink-0 place-items-center rounded-full ${
+             open ? 'bg-surface text-accent' : 'bg-well text-fg'
+           }`}
+         >
+@@ -123,8 +123,8 @@ function DayRow({
+         <span className="shrink-0 text-right tabular-nums">
+           <span className="text-[22px] font-light leading-none">{t.num(day.maxTempC)}°</span>
+           {day.minTempC !== undefined && (
+-            <span className={`ml-1 text-[13px] font-medium ${open ? 'opacity-80' : 'text-fg2'}`}>
+-              / {t.num(day.minTempC)}°
++            <span className={`mt-1 block text-[13px] font-medium ${open ? 'opacity-80' : 'text-fg2'}`}>
++              {t.num(day.minTempC)}°
+             </span>
+           )}
+         </span>
+diff --git a/frontend/src/features/home/components/V3HomePage/V3HomePage.tsx b/frontend/src/features/home/components/V3HomePage/V3HomePage.tsx
+index 26ca803..e911b79 100644
+--- a/frontend/src/features/home/components/V3HomePage/V3HomePage.tsx
++++ b/frontend/src/features/home/components/V3HomePage/V3HomePage.tsx
+@@ -1,5 +1,4 @@
+ 'use client';
+-import { useEffect, useState } from 'react';
+ import Link from 'next/link';
+ import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+ import { useShell } from '@/components/layout/AppShell';
+@@ -25,21 +24,12 @@ export function V3HomePage() {
+   const desktop = useMediaQuery('(min-width: 1024px)');
+   const reduce = useReducedMotion();
+   const c = home.commune;
+-  const [clockNow, setClockNow] = useState<Date | null>(null);
+-
+-  useEffect(() => {
+-    const tick = () => setClockNow(new Date());
+-    tick();
+-    const id = window.setInterval(tick, 1000);
+-    return () => window.clearInterval(id);
+-  }, []);
+-
++  const clockNow = home.now;
+   const liveTimeText = clockNow
+     ? new Intl.DateTimeFormat(lang === 'kh' ? 'km-KH' : 'en-US', {
+         timeZone: 'Asia/Phnom_Penh',
+         hour: '2-digit',
+         minute: '2-digit',
+-        second: '2-digit',
+         hour12: lang !== 'kh',
+       }).format(clockNow)
+     : null;
+@@ -106,14 +96,14 @@ export function V3HomePage() {
+               exit={{ opacity: 0, y: reduce ? 0 : -6 }}
+               transition={reduce ? { duration: 0.15 } : { type: 'spring', bounce: 0, duration: 0.35 }}
+             >
+-              <h1 className="truncate text-[24px] font-semibold leading-snug tracking-[-0.01em] lg:text-[32px]">
++              <h1 className="[overflow-wrap:anywhere] text-[24px] font-semibold leading-snug tracking-[-0.01em] lg:text-[32px]">
+                 {c
+                   ? t.pick(c)
+                   : home.communeError
+                     ? t.L('Place not loaded', 'មិនអាចបើកទីតាំងបាន')
+                     : t.L('Loading your place…', 'កំពុងបើកទីតាំង…')}
+               </h1>
+-              <p className="truncate text-[15px] font-medium leading-relaxed lg:text-[16px]">{subtitle}</p>
++              <p className="[overflow-wrap:anywhere] text-[15px] font-medium leading-relaxed lg:text-[16px]">{subtitle}</p>
+             </motion.div>
+           </AnimatePresence>
+ 
+@@ -121,9 +111,8 @@ export function V3HomePage() {
+             {liveTimeText && (
+               <div
+                 aria-live="off"
+-                className="inline-flex min-h-10 items-center gap-2 rounded-full bg-surface/90 px-3.5 text-fg shadow-[var(--c-shadow)] backdrop-blur-md [text-shadow:none]"
++                className="hidden min-h-11 items-center gap-2 rounded-full bg-surface/90 sm:inline-flex px-3.5 text-fg shadow-[var(--c-shadow)] backdrop-blur-md [text-shadow:none]"
+               >
+-                <span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-emerald-500 motion-safe:animate-pulse" />
+                 <span className="text-[14px] font-semibold tabular-nums">{liveTimeText}</span>
+                 {liveDateText && (
+                   <span className="hidden text-[12.5px] font-medium text-fg2 sm:inline">
+@@ -136,7 +125,7 @@ export function V3HomePage() {
+             <button
+               type="button"
+               onClick={home.communeError ? home.retryCommune : () => openSheet('place')}
+-              className="v2-press inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full bg-surface px-4 text-[14px] font-semibold text-fg shadow-[var(--c-shadow)] [text-shadow:none]"
++              className="v2-press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-surface px-4 text-[14px] font-semibold text-fg shadow-[var(--c-shadow)] [text-shadow:none]"
+             >
+               {!home.communeError && <IconPin size={17} />}
+               {home.communeError ? t.L('Try again', 'សាកម្ដងទៀត') : t.L('Change', 'ប្ដូរទីតាំង')}
+@@ -145,15 +134,15 @@ export function V3HomePage() {
+         </div>
+       </SkyText>
+ 
+-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)] lg:gap-5">
+-        <div className="grid min-w-0 content-start gap-4 lg:gap-5">
++      <div className="grid gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] lg:gap-5">
++        <div className="grid min-w-0 content-start gap-3 lg:gap-5">
+           <V3TodayCard home={home} />
+           <WarningCard home={home} />
+           <V3HourlyCard home={home} />
+           <WhatToDo home={home} />
+         </div>
+ 
+-        <div className="grid min-w-0 content-start gap-4 lg:gap-5">
++        <div className="grid min-w-0 content-start gap-3 lg:gap-5">
+           <V3ForecastCard home={home} />
+           {desktop && <MapPreview commune={home.commune} />}
+           <V3SavedReadingsCard home={home} />
+@@ -164,13 +153,13 @@ export function V3HomePage() {
+       <section aria-label={t.L('Explore platform', 'ស្វែងយល់ពីប្រព័ន្ធ')} className="mt-5">
+         <div className="mb-3 flex items-center justify-between gap-3 px-1">
+           <h2 className="text-[16px] font-semibold text-fg">
+-            {t.L('Open full dashboard & tools', 'បើកផ្ទាំងគ្រប់គ្រង និងឧបករណ៍ពេញលេញ')}
++            {t.L('Explore', 'ស្វែងយល់បន្ថែម')}
+           </h2>
+           <Link
+-            href="/analytics"
+-            className="v2-press inline-flex items-center gap-1 rounded-full bg-accent px-3.5 py-1.5 text-[13px] font-semibold text-on-accent shadow-sm"
++            href="/overview"
++            className="v2-press inline-flex min-h-11 items-center gap-1 rounded-full bg-accent px-3.5 py-1.5 text-[13px] font-semibold text-on-accent shadow-sm"
+           >
+-            {t.L('Open Dashboard', 'បើកផ្ទាំងគ្រប់គ្រង')}
++            {t.L('Weather overview', 'ទិដ្ឋភាពអាកាសធាតុ')}
+             <IconChevronRight size={15} />
+           </Link>
+         </div>
+@@ -188,7 +177,7 @@ export function V3HomePage() {
+                 href: '/crop-prediction',
+                 icon: IconSprout,
+                 title: t.L('Crop Prediction', 'ការព្យាករណ៍ដំណាំ'),
+-                desc: t.L('Instant yield forecast, soil telemetry & AI plan', 'ការព្យាករណ៍ទិន្នផល សំណើមដី និងផែនការ AI'),
++                desc: t.L('Check crop suitability for your field', 'ពិនិត្យដំណាំសមស្របសម្រាប់ដីរបស់អ្នក'),
+               },
+               {
+                 href: '/radar',
+@@ -242,9 +231,9 @@ export function V3HomePage() {
+           <button
+             type="button"
+             onClick={() => openSheet('drills')}
+-            className="v2-press -mx-1 min-h-10 rounded-xl px-1 font-medium text-accent underline underline-offset-4"
++            className="v2-press -mx-1 min-h-11 rounded-xl px-1 font-medium text-accent underline underline-offset-4"
+           >
+-            {t.L('Storm and heat drills, for judges', 'សមយុទ្ធព្យុះ និងកម្ដៅ សម្រាប់គណៈកម្មការ')}
++            {t.L('Try a storm or heat drill', 'សាកល្បងសមយុទ្ធព្យុះ ឬកម្ដៅ')}
+           </button>
+         </div>
+       </footer>
+diff --git a/frontend/src/features/home/components/V3HomePage/V3HourlyCard.tsx b/frontend/src/features/home/components/V3HomePage/V3HourlyCard.tsx
+index cd11962..00aa86a 100644
+--- a/frontend/src/features/home/components/V3HomePage/V3HourlyCard.tsx
++++ b/frontend/src/features/home/components/V3HomePage/V3HourlyCard.tsx
+@@ -1,4 +1,5 @@
+ 'use client';
++import { useState } from 'react';
+ import { useLanguage } from '@/providers/LanguageProvider';
+ import { WeatherIcon } from '@/components/ui/WeatherIcon';
+ import { LoadingLines } from '@/components/ui/SolidCard';
+@@ -22,39 +23,50 @@ export function V3HourlyCard({ home }: { home: WeatherState }) {
+   const { today, drill, forecastLoading } = home;
+   const hours = today?.hourly ?? [];
+ 
++  const [selection, setSelection] = useState('');
++  const key = (hour: HourlyPoint) => [home.communeCode, home.scenario, today?.date, hour.time].join(':');
++  const active = hours.find(h => key(h) === selection) ?? hours[0];
++
+   if (!forecastLoading && !hours.length) return null;
+ 
+   return (
+     <section
+       aria-label={t.L('Today by the hour', 'អាកាសធាតុតាមម៉ោងថ្ងៃនេះ')}
+-      className="glass-card rounded-[28px] p-5 text-fg"
++      className="glass-card rounded-[24px] p-4 sm:rounded-[28px] sm:p-5 text-fg"
+     >
+-      <div className="mb-4 flex items-baseline justify-between gap-3">
++      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+         <h2 className="text-[18px] font-semibold leading-normal">{t.L('Upcoming hours', 'ម៉ោងបន្ទាប់')}</h2>
+         <p className="text-[13px] font-medium text-fg2">
+-          {drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ') : t.L('Live', 'ផ្ទាល់')}
++          {drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ') : t.L('Every 3 hours', 'រៀងរាល់ ៣ ម៉ោង')}
+         </p>
+       </div>
+ 
+       {hours.length ? (
+-        <ol className="grid grid-cols-5 gap-1.5">
+-          {hours.map((h, idx) => (
+-            <li
+-              key={`${h.time}-${idx}`}
+-              className={`flex flex-col items-center gap-2 rounded-2xl py-2 text-center ${
+-                idx === 0 ? 'bg-accent/10 ring-1 ring-accent/25' : ''
+-              }`}
+-            >
+-              <span className={`text-[13px] tabular-nums ${idx === 0 ? 'font-semibold text-accent' : 'text-fg2'}`}>
+-                {idx === 0 ? t.L('Now', 'ឥឡូវ') : t.digits(h.time)}
+-              </span>
+-              <span className={`grid size-10 place-items-center rounded-full ${idx === 0 ? 'bg-accent text-on-accent' : 'bg-well text-fg'}`}>
+-                <WeatherIcon icon={hourlyIcon(h)} size={22} />
+-              </span>
+-              <span className="text-[15px] font-semibold tabular-nums">{t.num(h.tempC)}°</span>
+-            </li>
+-          ))}
+-        </ol>
++        <>
++          <ol className="grid grid-cols-5 gap-1">
++            {hours.map((h) => {
++              const selected = h === active;
++              const tomorrow = h.time < hours[0].time;
++              return (
++                <li key={key(h)} className="min-w-0">
++                  <button type="button" aria-pressed={selected} onClick={() => setSelection(key(h))}
++                    className={`v2-press flex w-full flex-col items-center gap-2 rounded-2xl py-3 text-center focus-visible:outline-2 focus-visible:outline-accent ${selected ? 'bg-accent/10 ring-1 ring-accent/25' : 'hover:bg-well'}`}>
++                    <span className="text-[13px] font-medium tabular-nums">{t.digits(h.time)}{tomorrow && <sup>+</sup>}</span>
++                    <span className={`grid size-9 place-items-center rounded-full ${selected ? 'bg-accent text-on-accent' : 'bg-well text-fg'}`}>
++                      <WeatherIcon icon={hourlyIcon(h)} size={22} />
++                    </span>
++                    <span className="text-base font-semibold tabular-nums">{t.num(h.tempC)}°</span>
++                  </button>
++                </li>
++              );
++            })}
++          </ol>
++          <div aria-live="polite" aria-atomic="true" className="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t border-hair pt-3 text-sm leading-relaxed">
++            <strong>{active.time < hours[0].time ? t.L('Tomorrow', 'ថ្ងៃស្អែក') : t.L('Today', 'ថ្ងៃនេះ')} {t.digits(active.time)}</strong>
++            <span className="text-fg2">{t.L('Rain chance', 'ឱកាសភ្លៀង')} <b className="text-fg">{t.num(active.rainChance)}%</b></span>
++            <span className="text-fg2">{t.L('Rain', 'ភ្លៀង')} <b className="text-fg">{t.num(active.rainMm, 1)} {t.unit.mm}</b></span>
++          </div>
++        </>
+       ) : (
+         <LoadingLines lines={1} height={74} label={t.L('Loading hourly forecast…', 'កំពុងបើកការព្យាករណ៍តាមម៉ោង…')} />
+       )}
+diff --git a/frontend/src/features/home/components/V3HomePage/V3SavedReadingsCard.tsx b/frontend/src/features/home/components/V3HomePage/V3SavedReadingsCard.tsx
+index f003c5b..efe4689 100644
+--- a/frontend/src/features/home/components/V3HomePage/V3SavedReadingsCard.tsx
++++ b/frontend/src/features/home/components/V3HomePage/V3SavedReadingsCard.tsx
+@@ -76,16 +76,15 @@ export function V3SavedReadingsCard({ home }: { home: WeatherState }) {
+ 
+   return (
+     <section
+-      aria-label={t.L('Live readings', 'លេខវាស់ផ្ទាល់')}
+-      className="glass-card rounded-[28px] p-5 text-fg"
++      aria-label={t.L('Province readings', 'ទិន្នន័យខេត្ត')}
++      className="glass-card rounded-[24px] p-4 sm:rounded-[28px] sm:p-5 text-fg"
+     >
+       <div className="flex items-center justify-between gap-2">
+         <h2 className="text-[18px] font-semibold leading-normal">
+-          {t.L('Live readings', 'លេខវាស់ផ្ទាល់')}
++          {t.L('Province readings', 'ទិន្នន័យខេត្ត')}
+         </h2>
+         <span className="inline-flex items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-[12px] font-medium text-fg2">
+-          <span aria-hidden="true" className={`size-2 rounded-full ${home.liveConnected ? 'bg-emerald-500 motion-safe:animate-pulse' : 'bg-sky-500'}`} />
+-          {t.L('Live', 'ផ្ទាល់')}
++          DataEF
+         </span>
+       </div>
+ 
+@@ -157,9 +156,9 @@ function Tile({
+ 
+   return (
+     <div className="rounded-[18px] bg-well px-3.5 py-3">
+-      <dt className="truncate text-[13px] text-fg2">{label}</dt>
+-      <dd className="mt-0.5 truncate text-[15px] font-semibold tabular-nums">{value}</dd>
+-      {hint && <dd className={`mt-0.5 truncate text-[12px] font-medium ${hintColor}`}>{hint}</dd>}
++      <dt className="break-words leading-relaxed text-[13px] text-fg2">{label}</dt>
++      <dd className="mt-0.5 break-words leading-relaxed text-[15px] font-semibold tabular-nums">{value}</dd>
++      {hint && <dd className={`mt-0.5 break-words leading-relaxed text-[12px] font-medium ${hintColor}`}>{hint}</dd>}
+     </div>
+   );
+ }
+diff --git a/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx b/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx
+index b47065f..ef5480a 100644
+--- a/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx
++++ b/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx
+@@ -28,12 +28,14 @@ export function V3TodayCard({ home }: { home: WeatherState }) {
+   const reading = drill ? undefined : observation;
+   const hasLiveTemp = !drill && typeof reading?.tempC === 'number' && Number.isFinite(reading.tempC);
+   const displayTemp = hasLiveTemp ? reading.tempC : today?.maxTempC;
+-  const liveConditionText =
+-    !drill && reading?.condition?.trim()
+-      ? translateLiveCondition(reading.condition, t.L)
+-      : condition
+-        ? t.pick(condition.label)
+-        : '';
++  const observed = hasLiveTemp ? reading?.condition?.trim() : undefined;
++  const liveConditionText = observed ? translateLiveCondition(observed, t.L) : condition ? t.pick(condition.label) : '';
++  const observedIcon = !observed ? undefined
++    : /thunder|storm/i.test(observed) ? 'storm'
++    : /heavy rain/i.test(observed) ? 'rain'
++    : /rain|drizzle|shower/i.test(observed) ? 'showers'
++    : /cloud|overcast|fog|mist/i.test(observed) ? 'cloud'
++    : /sunny|clear/i.test(observed) ? 'sun' : undefined;
+ 
+   const badgeText = drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ')
+     : hasLiveTemp ? t.L('Province reading', 'ទិន្នន័យខេត្ត')
+@@ -62,38 +64,41 @@ export function V3TodayCard({ home }: { home: WeatherState }) {
+   if (typeof today?.maxTempC === 'number' && Number.isFinite(today.maxTempC)) {
+     subParts.push(t.L(`High ${t.num(today.maxTempC)}°`, `ក្ដៅបំផុត ${t.num(today.maxTempC)}°`));
+   }
++  if (typeof today?.minTempC === 'number' && Number.isFinite(today.minTempC)) {
++    subParts.push(t.L(`Low ${t.num(today.minTempC)}°`, `ទាបបំផុត ${t.num(today.minTempC)}°`));
++  }
+   const feelsLike = subParts.length ? subParts.join(' · ') : t.L("Today's weather", 'អាកាសធាតុថ្ងៃនេះ');
+ 
+   return (
+     <section
+       aria-label={t.L("Today's weather", 'អាកាសធាតុថ្ងៃនេះ')}
+-      className="glass-card rounded-[28px] p-5 text-fg"
++      className="glass-card rounded-[24px] p-4 sm:rounded-[28px] sm:p-5 text-fg"
+     >
+-      <div className="flex items-center justify-between gap-3">
++      <div className="flex flex-wrap items-center justify-between gap-2">
+         <div className="flex items-baseline gap-2">
+           <h2 className="text-[18px] font-semibold leading-normal">{t.L('Today', 'ថ្ងៃនេះ')}</h2>
+           {today?.date && <span className="text-[15px] text-fg2">{t.dayMonth(today.date)}</span>}
+         </div>
+         <span className="inline-flex items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-[13px] font-medium text-fg2">
+-          {hasLiveTemp && <span aria-hidden="true" className="size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />}
++          {hasLiveTemp && <span aria-hidden="true" className="size-2 rounded-full bg-accent" />}
+           {badgeText}
+         </span>
+       </div>
+ 
+       {condition && today ? (
+         <>
+-          <div className="mt-2 flex items-center justify-between gap-4">
+-            <p className="text-[72px] font-light leading-none tracking-[-0.03em] tabular-nums sm:text-[84px]">
++          <div className="mt-2 flex items-center justify-between gap-1">
++            <p className="text-[clamp(3rem,17vw,4.5rem)] font-light leading-none tracking-[-0.03em] tabular-nums sm:text-[84px]">
+               {typeof displayTemp === 'number' ? `${t.num(displayTemp)}°` : '–'}
+             </p>
+-            <V3WeatherArt icon={condition.icon} />
++            <V3WeatherArt icon={observedIcon ?? condition.icon} />
+           </div>
+ 
+           <div className="mt-1">
+             <p className="text-[18px] font-semibold leading-snug">{liveConditionText}</p>
+             <p className="mt-0.5 text-[15px] text-fg2">
+               {feelsLike}
+-              {!drill && reading?.updated && now !== null ? ` · ${ageText(reading.updated, now, t)}` : ''}
++              {hasLiveTemp && reading?.updated && now !== null ? ` · ${ageText(reading.updated, now, t)}` : ''}
+             </p>
+           </div>
+ 
+@@ -122,10 +127,9 @@ export function V3TodayCard({ home }: { home: WeatherState }) {
+ 
+ function StatTile({ icon, label, value }: { icon: ReactNode; label: string; value: string }) {
+   return (
+-    <div className="flex flex-col gap-1.5 rounded-[20px] bg-well px-3 py-3.5">
+-      <span className="text-accent">{icon}</span>
+-      <dt className="truncate text-[13px] text-fg2">{label}</dt>
+-      <dd className="truncate text-[15px] font-semibold tabular-nums">{value}</dd>
++    <div className="flex min-w-0 flex-col gap-1.5 rounded-[20px] bg-well px-2.5 py-3 sm:px-4">
++      <dt className="flex flex-col gap-1.5 text-[13px] leading-relaxed text-fg2"><span className="text-accent">{icon}</span>{label}</dt>
++      <dd className="break-words leading-relaxed text-[15px] font-semibold tabular-nums">{value}</dd>
+     </div>
+   );
+ }
+diff --git a/frontend/src/features/home/components/WarningCard/WarningCard.tsx b/frontend/src/features/home/components/WarningCard/WarningCard.tsx
+index c716e60..08d459d 100644
+--- a/frontend/src/features/home/components/WarningCard/WarningCard.tsx
++++ b/frontend/src/features/home/components/WarningCard/WarningCard.tsx
+@@ -30,13 +30,18 @@ export function WarningCard({ home }: { home: WeatherState }) {
+   }
+ 
+   if (status.kind === 'missing') {
+-    const what = status.forecast && status.readings
+-      ? t.L('The forecast and the last readings are missing.', 'គ្មានទិន្នន័យព្យាករណ៍ និងលេខវាស់ចុងក្រោយ។')
+-      : status.forecast
+-        ? t.L('The forecast is missing.', 'គ្មានទិន្នន័យព្យាករណ៍។')
+-        : t.L('The last readings for this province are missing.', 'គ្មានលេខវាស់ចុងក្រោយសម្រាប់ខេត្តនេះ។');
++    const missing = [
++      status.forecast && t.L('3-day forecast', 'ការព្យាករណ៍ ៣ ថ្ងៃ'),
++      status.readings && !reading && t.L('province readings', 'ទិន្នន័យខេត្ត'),
++      reading && !Number.isFinite(reading.uv) && 'UV',
++      reading && !Number.isFinite(reading.pm25) && 'PM2.5',
++      reading && !Number.isFinite(reading.gustKmh) && t.L('gusts', 'ខ្យល់កន្ត្រាក់'),
++      reading && !Number.isFinite(reading.heatIndexC) && t.L('heat index', 'សន្ទស្សន៍កម្ដៅ'),
++      reading && !Number.isFinite(reading.rainMm) && t.L('rainfall', 'ទឹកភ្លៀង'),
++    ].filter(Boolean).join(t.L(', ', ' និង '));
++    const what = t.L(`Missing data for ${missing}.`, `ខ្វះទិន្នន័យសម្រាប់ ${missing}។`);
+     return (
+-      <Shell id={`missing-${home.communeCode}`} level={null} icon={<IconAlert size={36} />} title={t.L('We can’t check for warnings', 'មិនអាចពិនិត្យការព្រមានបានទេ')}>
++      <Shell id={`missing-${home.communeCode}`} level={null} icon={<IconAlert size={36} />} title={t.L('Warning check incomplete', 'ការពិនិត្យការព្រមានមិនទាន់ពេញលេញ')}>
+         <p className="text-[16px] leading-relaxed">{what} {t.L('This does not mean the weather is safe.', 'នេះមិនមានន័យថាអាកាសធាតុមានសុវត្ថិភាពទេ។')}</p>
+         <button
+           type="button"

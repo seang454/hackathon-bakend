@@ -8,6 +8,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
  * Enables @Scheduled background sync jobs and @Async non-blocking startup tasks.
  */
 @Configuration
+@org.springframework.context.annotation.Profile("!test")
 @EnableScheduling
 @EnableAsync
 public class SchedulingConfig {

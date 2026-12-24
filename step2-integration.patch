@@ -1,0 +1,392 @@
+diff --git a/frontend/.env.example b/frontend/.env.example
+index 4dfaf3c..7db605e 100644
+--- a/frontend/.env.example
++++ b/frontend/.env.example
+@@ -1 +1,3 @@
+-NEXT_PUBLIC_API_URL=https://backend-weather.seang.shop/api/v1
++# Development uses the same-origin Next.js proxy.
++BACKEND_ORIGIN=https://backend-weather.seang.shop
++# NEXT_PUBLIC_API_URL=https://backend-weather.seang.shop/api/v1
+diff --git a/frontend/src/app/api/v1/[...path]/route.ts b/frontend/src/app/api/v1/[...path]/route.ts
+index bd87cc0..592754d 100644
+--- a/frontend/src/app/api/v1/[...path]/route.ts
++++ b/frontend/src/app/api/v1/[...path]/route.ts
+@@ -6,8 +6,11 @@ export const dynamic = 'force-dynamic';
+ 
+ async function proxy(request: NextRequest, context: { params: Promise<{ path: string[] }> }) {
+   const { path } = await context.params;
++  if (path.some(part => !part || part === '.' || part === '..' || /[\\/]/.test(part))) {
++    return Response.json({ message: 'Invalid API path' }, { status: 400 });
++  }
+   const search = request.nextUrl.search;
+-  const targetUrl = `${BACKEND_ORIGIN}/api/v1/${path.join('/')}${search}`;
++  const targetUrl = `${BACKEND_ORIGIN}/api/v1/${path.map(encodeURIComponent).join('/')}${search}`;
+ 
+   const headers = new Headers();
+   for (const key of ['accept', 'authorization', 'content-type', 'accept-language']) {
+@@ -19,6 +22,8 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
+     method: request.method,
+     headers,
+     cache: 'no-store',
++    signal: request.signal,
++    redirect: 'error',
+   };
+ 
+   if (request.method !== 'GET' && request.method !== 'HEAD') {
+@@ -26,10 +31,15 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
+     init.duplex = 'half';
+   }
+ 
+-  const upstream = await fetch(targetUrl, init);
++  let upstream: Response;
++  try {
++    upstream = await fetch(targetUrl, init);
++  } catch {
++    return Response.json({ message: 'Weather API unavailable' }, { status: 502 });
++  }
+ 
+   const responseHeaders = new Headers();
+-  for (const key of ['content-type', 'content-disposition', 'cache-control', 'x-accel-buffering']) {
++  for (const key of ['content-type', 'content-disposition', 'cache-control', 'x-accel-buffering', 'retry-after', 'www-authenticate']) {
+     const val = upstream.headers.get(key);
+     if (val) responseHeaders.set(key, val);
+   }
+diff --git a/frontend/src/features/billing/BillingPage.tsx b/frontend/src/features/billing/BillingPage.tsx
+index 5efb938..0758e80 100644
+--- a/frontend/src/features/billing/BillingPage.tsx
++++ b/frontend/src/features/billing/BillingPage.tsx
+@@ -1,6 +1,6 @@
+ 'use client';
+ import Link from 'next/link';
+-import { useCallback, useEffect, useState } from 'react';
++import { useCallback, useEffect, useRef, useState } from 'react';
+ import QRCode from 'qrcode';
+ import { IconCheck, IconClose, IconSparkles } from '@/components/ui/Icons';
+ import { LoadingLines, MissingNote } from '@/components/ui/SolidCard';
+@@ -129,38 +129,73 @@ export function BillingPage() {
+     return () => clearInterval(id);
+   }, [checkout?.expiresAt, paymentResult?.subscriptionActivated]);
+ 
++  const activeCheck = useRef<AbortController | null>(null);
++  const retryAt = useRef(0);
++  const settled = !!paymentResult && (paymentResult.subscriptionActivated ||
++    ['PAID','EXPIRED','CANCELLED','FAILED'].includes(paymentResult.status));
++
++  useEffect(() => {
++    retryAt.current = 0;
++    setCheckingStatus(false);
++    return () => {
++      activeCheck.current?.abort();
++      activeCheck.current = null;
++    };
++  }, [checkout?.md5, session?.token]);
++
+   const verifyNow = useCallback(
+     async (md5: string, manual = false) => {
+-      if (!session?.token) return;
+-      if (manual) setCheckingStatus(true);
++      if (!session?.token || activeCheck.current || settled || Date.now() < retryAt.current) return;
++      const controller = new AbortController();
++      activeCheck.current = controller;
++      setCheckingStatus(true);
+       try {
+         const res = await fetch(`${env.apiUrl}/billing/verify/${encodeURIComponent(md5)}`, {
+           headers: { Authorization: `Bearer ${session.token}`, Accept: 'application/json' },
++          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(env.requestTimeoutMs)]),
+           cache: 'no-store',
+         });
+-        if (!res.ok) return;
++        if (controller.signal.aborted) return;
++        if (res.status === 429) {
++          const delay = res.headers.get('retry-after');
++          const until = delay && Date.parse(delay);
++          retryAt.current = delay && /^\d+$/.test(delay) ? Date.now() + Number(delay)*1000
++            : until && Number.isFinite(until) ? until : Date.now()+30000;
++        }
++        if (!res.ok) throw new Error();
+         const data = (await res.json()) as PaymentStatus;
++        if (controller.signal.aborted || data.md5 !== md5) return;
++        setErrorMsg(null);
+         setPaymentResult(data);
+-        if (data.subscriptionActivated) {
+-          void loadSubscription();
+-        }
++        if (data.subscriptionActivated) void loadSubscription();
+       } catch {
+-        /* ignore transient poll error */
++        if (manual && !controller.signal.aborted) {
++          setErrorMsg(t.L('Could not check payment. Try again shortly.', 'មិនអាចផ្ទៀងផ្ទាត់ការទូទាត់បានទេ។ សូមសាកម្ដងទៀត។'));
++        }
+       } finally {
+-        if (manual) setCheckingStatus(false);
++        if (activeCheck.current === controller) {
++          activeCheck.current = null;
++          setCheckingStatus(false);
++        }
+       }
+     },
+-    [session?.token, loadSubscription],
++    [session?.token, loadSubscription, settled, t],
+   );
+ 
+   useEffect(() => {
+-    if (!checkout?.md5 || paymentResult?.subscriptionActivated) return;
++    if (!checkout?.md5 || settled || !session?.token) return;
++    const expiry = Date.parse(checkout.expiresAt);
++    if (!Number.isFinite(expiry) || expiry <= Date.now()) return;
+     const interval = Math.max(3000, checkout.pollIntervalMs || 5000);
+     const id = setInterval(() => {
+-      void verifyNow(checkout.md5, false);
++      if (Date.now() >= expiry) {
++        clearInterval(id);
++        return;
++      }
++      if (document.visibilityState === 'visible') void verifyNow(checkout.md5);
+     }, interval);
+     return () => clearInterval(id);
+-  }, [checkout?.md5, checkout?.pollIntervalMs, paymentResult?.subscriptionActivated, verifyNow]);
++  }, [checkout, settled, session?.token, verifyNow]);
+ 
+   async function startCheckout(planCode: string) {
+     if (!session?.token) return;
+@@ -604,7 +639,7 @@ export function BillingPage() {
+                   <div className="mt-4 flex gap-2">
+                     <button
+                       type="button"
+-                      disabled={checkingStatus}
++                      disabled={checkingStatus || settled}
+                       onClick={() => void verifyNow(checkout.md5, true)}
+                       className="v2-press min-h-11 flex-1 rounded-xl bg-accent px-4 text-[14px] font-semibold text-on-accent shadow-sm disabled:opacity-50"
+                     >
+diff --git a/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx b/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx
+index efb325a..b47065f 100644
+--- a/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx
++++ b/frontend/src/features/home/components/V3HomePage/V3TodayCard.tsx
+@@ -23,8 +23,9 @@ function translateLiveCondition(raw: string, L: (en: string, kh: string) => stri
+ /** Hero Today card from V3 Home, using the webpage's surface/well/accent tokens for light & dark mode. */
+ export function V3TodayCard({ home }: { home: WeatherState }) {
+   const { t } = useLanguage();
+-  const { today, condition, reading, drill, forecastLoading, forecast, now } = home;
++  const { today, condition, reading: observation, drill, forecastLoading, forecast, now } = home;
+ 
++  const reading = drill ? undefined : observation;
+   const hasLiveTemp = !drill && typeof reading?.tempC === 'number' && Number.isFinite(reading.tempC);
+   const displayTemp = hasLiveTemp ? reading.tempC : today?.maxTempC;
+   const liveConditionText =
+@@ -34,8 +35,9 @@ export function V3TodayCard({ home }: { home: WeatherState }) {
+         ? t.pick(condition.label)
+         : '';
+ 
+-  const badgeText = drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ') : t.L('Live', 'ផ្ទាល់');
+-
++  const badgeText = drill ? t.L('Drill numbers', 'លេខសមយុទ្ធ')
++    : hasLiveTemp ? t.L('Province reading', 'ទិន្នន័យខេត្ត')
++    : today ? t.L('Forecast high', 'សីតុណ្ហភាពខ្ពស់ព្យាករណ៍') : t.L('Forecast', 'ការព្យាករណ៍');
+   const windVal =
+     typeof reading?.windKmh === 'number' && Number.isFinite(reading.windKmh)
+       ? `${t.num(reading.windKmh)} ${t.unit.kmh}`
+@@ -73,7 +75,7 @@ export function V3TodayCard({ home }: { home: WeatherState }) {
+           {today?.date && <span className="text-[15px] text-fg2">{t.dayMonth(today.date)}</span>}
+         </div>
+         <span className="inline-flex items-center gap-1.5 rounded-full bg-well px-2.5 py-1 text-[13px] font-medium text-fg2">
+-          {!drill && <span aria-hidden="true" className="size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />}
++          {hasLiveTemp && <span aria-hidden="true" className="size-2 rounded-full bg-emerald-500 motion-safe:animate-pulse" />}
+           {badgeText}
+         </span>
+       </div>
+@@ -96,7 +98,7 @@ export function V3TodayCard({ home }: { home: WeatherState }) {
+           </div>
+ 
+           <dl className="mt-4 grid grid-cols-3 gap-2">
+-            <StatTile icon={<IconWind size={20} />} label={t.L('Wind', 'ខ្យល់')} value={windVal} />
++            <StatTile icon={<IconWind size={20} />} label={reading?.windKmh == null ? t.L('Peak gust', 'ខ្យល់កន្ត្រាក់') : t.L('Wind', 'ខ្យល់')} value={windVal} />
+             <StatTile icon={<IconDrop size={20} />} label={t.L('Humidity', 'សំណើម')} value={humidityVal} />
+             <StatTile icon={<IconUmbrella size={20} />} label={t.L('Rain chance', 'ឱកាសភ្លៀង')} value={rainChanceVal} />
+           </dl>
+diff --git a/frontend/src/lib/api/aiStream.ts b/frontend/src/lib/api/aiStream.ts
+index 803870a..879d49a 100644
+--- a/frontend/src/lib/api/aiStream.ts
++++ b/frontend/src/lib/api/aiStream.ts
+@@ -56,7 +56,7 @@ export async function streamAiAsk({
+     method: 'POST',
+     body,
+     headers,
+-    signal,
++    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(130000)]) : AbortSignal.timeout(130000),
+   });
+ 
+   if (!res.ok || !res.body) {
+@@ -74,11 +74,11 @@ export async function streamAiAsk({
+   const reader = res.body.getReader();
+   const decoder = new TextDecoder();
+   let buffer = '';
+-  let eventName = 'message';
++  let complete = false;
+ 
+   const processBlock = (block: string) => {
+     const lines = block.split(/\r?\n/);
+-    let ev = eventName;
++    let ev = 'message';
+     const dataLines: string[] = [];
+     for (const line of lines) {
+       if (line.startsWith('event:')) {
+@@ -91,6 +91,7 @@ export async function streamAiAsk({
+     const raw = dataLines.join('\n');
+     try {
+       const payload = JSON.parse(raw) as Record<string, unknown>;
++      if (ev === 'done' || ev === 'partial') complete = true;
+       if (ev === 'meta') {
+         onMeta?.(payload as AiStreamMeta);
+       } else if (ev === 'chunk') {
+@@ -104,22 +105,29 @@ export async function streamAiAsk({
+         throw new Error(typeof payload.message === 'string' ? payload.message : 'AI stream error');
+       }
+     } catch (e) {
+-      if (ev === 'error') throw e;
++      if (e instanceof SyntaxError) throw new AiStreamError('Invalid AI response', 502);
++      throw e;
+     }
+   };
+ 
+-  while (true) {
+-    const { done, value } = await reader.read();
+-    if (done) break;
+-    buffer += decoder.decode(value, { stream: true });
+-    let match = /\r?\n\r?\n/.exec(buffer);
+-    while (match) {
+-      const block = buffer.slice(0, match.index).trim();
+-      buffer = buffer.slice(match.index + match[0].length);
+-      if (block) processBlock(block);
+-      eventName = 'message';
+-      match = /\r?\n\r?\n/.exec(buffer);
++  try {
++    while (!complete) {
++      const { done, value } = await reader.read();
++      buffer += decoder.decode(value, { stream: !done });
++      let match = /\r?\n\r?\n/.exec(buffer);
++      while (match && !complete) {
++        const block = buffer.slice(0, match.index);
++        buffer = buffer.slice(match.index + match[0].length);
++        processBlock(block);
++        match = /\r?\n\r?\n/.exec(buffer);
++      }
++      if (done) {
++        if (!complete && buffer.trim()) processBlock(buffer);
++        if (!complete) throw new AiStreamError('AI response interrupted. Please retry.', 502);
++      }
+     }
++  } finally {
++    await reader.cancel().catch(() => undefined);
++    reader.releaseLock();
+   }
+-  if (buffer.trim()) processBlock(buffer.trim());
+ }
+diff --git a/frontend/src/lib/api/spring.ts b/frontend/src/lib/api/spring.ts
+index 477ad04..66fe8bf 100644
+--- a/frontend/src/lib/api/spring.ts
++++ b/frontend/src/lib/api/spring.ts
+@@ -22,12 +22,8 @@ function hourlyPoints(hourly: Hourly | undefined, date: string, scenario: Scenar
+   // Start from the current Cambodia hour (UTC+7) and pick 5 upcoming 3-hour slots
+   const cambodiaNow = new Date(Date.now() + 25200000);
+   const currentIsoHour = `${cambodiaNow.toISOString().slice(0, 13)}:00`;
+-  let startIdx = hourly.time.findIndex((t) => t >= currentIsoHour);
+-  if (startIdx < 0) {
+-    startIdx = hourly.time.findIndex((t) => t.startsWith(`${date}T`));
+-  }
+-  if (startIdx < 0) startIdx = 0;
+-
++  const startIdx = hourly.time.findIndex((t) => t >= currentIsoHour);
++  if (startIdx < 0 || !currentIsoHour.startsWith(date)) return [];
+   const points: HourlyPoint[] = [];
+   for (let step = 0; step < 5; step++) {
+     const idx = startIdx + step * 3;
+@@ -39,8 +35,10 @@ function hourlyPoints(hourly: Hourly | undefined, date: string, scenario: Scenar
+     const rawChance = hourly.precipitation_probability?.[idx];
+     const rawRain = hourly.precipitation?.[idx];
+     const rawCode = hourly.weather_code?.[idx];
+-    const rainChance = typeof rawChance === 'number' && Number.isFinite(rawChance) ? rawChance : 0;
+-    const rainMm = typeof rawRain === 'number' && Number.isFinite(rawRain) ? rawRain : 0;
++    if (typeof rawChance !== 'number' || !Number.isFinite(rawChance) || rawChance < 0 || rawChance > 100 ||
++        typeof rawRain !== 'number' || !Number.isFinite(rawRain) || rawRain < 0) continue;
++    const rainChance = rawChance;
++    const rainMm = rawRain;
+     const weatherCode = typeof rawCode === 'number' && Number.isFinite(rawCode) ? rawCode : null;
+     if (scenario === 'storm') {
+       points.push({ time: slot, tempC: Math.min(temp, 29), rainChance: 100, rainMm: Math.max(rainMm, 12), weatherCode: 95 });
+@@ -72,7 +70,7 @@ function fresh(ms:number,limit=5400000){
+ }
+ export function forecastDays(row:Point, scenario:Scenario):ForecastDay[]{
+   const d=row.daily;
+-  if(!fresh(Date.parse(row.fetchedAt),9000000) || !Array.isArray(d?.time)) return [];
++  if(!fresh(Date.parse(row.fetchedAt),7200000) || !Array.isArray(d?.time)) return [];
+   const result:ForecastDay[]=[];
+   for(let n=0;n<7;n++){
+     const date=new Date(Date.now()+25200000+n*86400000).toISOString().slice(0,10);
+@@ -93,7 +91,7 @@ export function forecastDays(row:Point, scenario:Scenario):ForecastDay[]{
+ type Observation={
+   code:string; temp_c:number; feelslike_c:number; humidity:number; precip_mm:number;
+   wind_kph:number; gust_kph:number; wind_dir:string; cloud:number; condition_text:string;
+-  last_updated:string; pm2_5:number|null; pm10:number|null; us_epa_index:number|null; uv:number|null;
++  last_updated:string; pm2_5:number|null; pm10:number|null; us_epa_index:number|null; uv:number|null; uv_updated?:string|null;
+ };
+ function heatIndex(c:number,h:number){
+   const f=c*1.8+32;
+@@ -144,24 +142,14 @@ export function springRepository(get= getJson):WeatherRepository {
+     },
+     communeMap:async code=>pack((await places()).filter(c=>c.provinceCode===code&&Number.isFinite(c.lat)&&Number.isFinite(c.lon)).map(c=>({...c,path:null}))),
+     readings:async()=>{
+-      const [obs, dailyRows] = await Promise.all([
+-        get<Observation[]>('/weather/dashboard/readings'),
+-        daily().catch(() => [] as Point[]),
+-      ]);
+-      const todayIso = new Date(Date.now() + 25200000).toISOString().slice(0, 10);
+-      const uvByProvince = new Map<string, number>();
+-      for (const row of dailyRows) {
+-        if (row.code.length !== 2 || !Array.isArray(row.daily?.time)) continue;
+-        const idx = row.daily.time.indexOf(todayIso);
+-        const uvVal = idx >= 0 ? row.daily.uv_index_max?.[idx] : row.daily.uv_index_max?.[0];
+-        if (typeof uvVal === 'number' && Number.isFinite(uvVal)) {
+-          uvByProvince.set(row.code, uvVal);
+-        }
+-      }
++      const obs = await get<Observation[]>('/weather/dashboard/readings');
+       const result:Record<string,Reading>={};
+       for(const r of obs){
+         if(!fresh(parseReadingTime(r.last_updated)??0)||![r.temp_c,r.humidity,r.feelslike_c,r.precip_mm,r.wind_kph,r.gust_kph,r.cloud].every(Number.isFinite)) continue;
+-        const resolvedUv = typeof r.uv === 'number' && Number.isFinite(r.uv) ? r.uv : (uvByProvince.get(r.code) ?? null);
++        // The daily maximum is not an observation. Preserve zero and reject stale samples.
++        const uvTime = parseReadingTime(r.uv_updated ?? r.last_updated);
++        const resolvedUv = typeof r.uv === 'number' && Number.isFinite(r.uv) && r.uv >= 0 &&
++          uvTime !== null && fresh(uvTime) ? r.uv : null;
+         result[r.code]={tempC:r.temp_c,feelsLikeC:r.feelslike_c,heatIndexC:heatIndex(r.temp_c,r.humidity),
+           humidity:r.humidity,rainMm:r.precip_mm,windKmh:r.wind_kph,gustKmh:r.gust_kph,windDir:r.wind_dir??'',
+           cloud:r.cloud,condition:r.condition_text??'',updated:r.last_updated,pm25:r.pm2_5??null,
+@@ -188,7 +176,6 @@ export function springRepository(get= getJson):WeatherRepository {
+     sources:async()=>pack([
+       {label:'DataEF (Ministry of Economy and Finance)',url:'https://data.mef.gov.kh/'},
+       {label:'Open-Meteo (Weather, Soil & Flood Forecast)',url:'https://open-meteo.com/'},
+-      {label:'Cambodia Agricultural Knowledge Base (pgvector RAG)',url:'https://backend-weather.seang.shop/swagger-ui/index.html'},
+     ]),
+     dataCheck:async()=>{
+       const [rows, obs] = await Promise.all([daily(), get<Observation[]>('/weather/dashboard/readings')]);
+diff --git a/frontend/src/providers/WeatherProvider.tsx b/frontend/src/providers/WeatherProvider.tsx
+index 1c42f5d..3786c05 100644
+--- a/frontend/src/providers/WeatherProvider.tsx
++++ b/frontend/src/providers/WeatherProvider.tsx
+@@ -54,14 +54,8 @@ function useWeatherState() {
+     } catch {
+       setLiveConnected(false);
+     }
+-    const poll = setInterval(() => {
+-      refreshRef.current.readings();
+-      refreshRef.current.forecast();
+-    }, 300_000);
+-    return () => {
+-      clearInterval(poll);
+-      source?.close();
+-    };
++    // useResource owns the refresh timer, including when EventSource is unavailable.
++    return () => source?.close();
+   }, []);
+ 
+   const today = days?.[0];

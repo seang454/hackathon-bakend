@@ -28,6 +28,24 @@ jobs:
         with:
           fetch-depth: 0
 
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Verify backend and PostgreSQL migrations before publishing
+        run: |
+          docker info > /dev/null
+          bash gradlew test --no-daemon
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          suite = ET.parse("build/test-results/test/TEST-rupp.co.weather.WeatherApplicationTests.xml").getroot()
+          if not int(suite.attrib["tests"]) or int(suite.attrib["skipped"]):
+              raise SystemExit("PostgreSQL integration tests did not all run")
+          PY
+
       - name: Compute short image tag
         id: meta
         run: |

@@ -40,7 +40,7 @@ public class DashboardController {
         return db.sql("""
                 select w.province_code code, w.temp_c, w.feelslike_c, w.humidity,
                        w.precip_mm, w.wind_kph, w.gust_kph, w.wind_dir, w.cloud,
-                       w.uv, w.condition_text, w.last_updated, w.fetched_at,
+                       coalesce(u.uv, w.uv) as uv, case when u.uv is not null then u.last_updated else w.last_updated end as uv_updated, w.condition_text, w.last_updated, w.fetched_at,
                        a.pm2_5, a.pm10, a.us_epa_index
                 from (select distinct on (province_code) * from weather_snapshots
                       where fetched_at between now() - interval '90 minutes' and now() + interval '5 minutes'
@@ -48,6 +48,9 @@ public class DashboardController {
                 left join lateral (select pm2_5, pm10, us_epa_index from aqi_snapshots
                       where province_code=w.province_code and fetched_at between now() - interval '90 minutes' and now() + interval '5 minutes'
                       order by fetched_at desc, id desc limit 1) a on true
+                left join lateral (select uv, last_updated from uv_snapshots
+                      where province_code=w.province_code and fetched_at between now() - interval '90 minutes' and now() + interval '5 minutes'
+                      order by fetched_at desc, id desc limit 1) u on true
                 order by w.province_code
                 """).query().listOfRows();
     }
