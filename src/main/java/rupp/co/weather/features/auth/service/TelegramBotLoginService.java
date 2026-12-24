@@ -220,10 +220,6 @@ public class TelegramBotLoginService {
                     return linked;
                 } catch (ApiException ex) {
                     linkError[0] = ex.getMessage();
-                    jdbc.update("""
-                            UPDATE telegram_login_sessions SET status = 'FAILED', error_message = ?
-                            WHERE token = ? AND status = 'PENDING'
-                            """, ex.getMessage(), loginToken);
                     return null;
                 }
             }
@@ -240,6 +236,10 @@ public class TelegramBotLoginService {
             return account;
         });
         if (linkError[0] != null) {
+            jdbc.update("""
+                    UPDATE telegram_login_sessions SET status = 'FAILED', error_message = ?
+                    WHERE token = ? AND status = 'PENDING'
+                    """, linkError[0], loginToken);
             safeReply(chatId, "⚠️ មិនអាចភ្ជាប់ Telegram បានទេ៖ " + linkError[0] + "\nCould not link Telegram: " + linkError[0]);
             return;
         }

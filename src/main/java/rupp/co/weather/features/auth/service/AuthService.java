@@ -314,7 +314,7 @@ public class AuthService {
         return toAuthResponse(user, token);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = ApiException.class)
     public AuthResponseDto linkTelegramChatId(Long userId, String chatId, String locationCode, String preferredLang) {
         String lang = (preferredLang != null && preferredLang.trim().equalsIgnoreCase("en")) ? "en" : "km";
         User user = userRepository.findById(userId)
