@@ -123,12 +123,14 @@ class AlertServiceTest {
     // 33, 38
     @Test void eachFarmerGetsOnlyTheirOwnCrop() {
         fill(day, "hourly", "soil_moisture_3_to_9cm", .10, 168);
-        farmer(101, "RICE_WET");
+        when(crops.findById("VEGETABLES")).thenReturn(Optional.of(rupp.co.weather.features.agriculture.domain.CropProfile.builder().code("VEGETABLES").nameEn("Leafy Vegetables").nameKh("បន្លែស្លឹក")
+                .minTempC(18).maxTempC(33).maxSprayWindKph(10).dailyWaterNeedMm(5).minSoilMoisture(.24).build()));
+        farmer(101, "VEGETABLES");
         farmer(102, "CASSAVA");
         service.evaluateSubscribedLocations();
         var alerts = ArgumentCaptor.forClass(WeatherAlert.class);
         verify(lifecycle, times(2)).raise(alerts.capture(), any(), any(), any());
-        assertEquals(List.of("RICE_WET", "CASSAVA"), alerts.getAllValues().stream().map(WeatherAlert::getCropCode).toList());
+        assertEquals(List.of("VEGETABLES", "CASSAVA"), alerts.getAllValues().stream().map(WeatherAlert::getCropCode).toList());
         assertEquals(List.of(101L, 102L), alerts.getAllValues().stream().map(WeatherAlert::getUserId).toList());
         assertTrue(alerts.getAllValues().get(1).getHappeningEn().startsWith("Cassava in Tuek L'ak Ti Muoy"));
         verify(lifecycle).raise(eq(alerts.getAllValues().get(0)), eq(List.of(1L)), any(), any());

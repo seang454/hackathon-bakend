@@ -56,8 +56,19 @@ class AgricultureAlertEvaluatorTest {
     // 33
     @Test void sameWeatherGivesEachCropItsOwnAnswer() {
         fill(day, "hourly", "soil_moisture_3_to_9cm", .22, 168);
-        assertEquals(State.TRIGGERED, evaluator.irrigation(TUEK_LAK, RICE).state());
+        var vegetables = rupp.co.weather.features.agriculture.domain.CropProfile.builder().code("VEGETABLES").nameEn("Leafy Vegetables").nameKh("បន្លែស្លឹក")
+                .minTempC(18).maxTempC(33).maxSprayWindKph(10).dailyWaterNeedMm(5).minSoilMoisture(.24).build();
+        when(crops.findById("VEGETABLES")).thenReturn(Optional.of(vegetables));
+        assertEquals(State.TRIGGERED, evaluator.irrigation(TUEK_LAK, vegetables).state());
         assertEquals(State.CLEAR, evaluator.irrigation(TUEK_LAK, CASSAVA).state());
+    }
+
+    /** The model sees open soil, not the water in a paddy: neither "needs water" nor "enough water". */
+    @Test void aRiceFieldGetsNoWaterAlertInEitherDirection() {
+        for (double moisture : new double[]{.05, .22, .45}) {
+            fill(day, "hourly", "soil_moisture_3_to_9cm", moisture, 168);
+            assertEquals(State.UNKNOWN, evaluator.irrigation(TUEK_LAK, RICE).state());
+        }
     }
 
     // 34
