@@ -791,8 +791,36 @@ class WeatherApplicationTests {
         assertThrows(ApiException.class, () -> admin.payments("OTHER", 0));
     }
 
-    @Test void businessStaysOffSale(@Autowired BillingService billing) {
-        assertTrue(billing.listPlans().stream().noneMatch(p -> "BUSINESS".equals(p.getCode())));
+    @Test void buyingBusinessForTenDollarsOpensTheApi() throws Exception {
+        var billing = billing();
+        var plan = billing.listPlans().stream().filter(p -> "BUSINESS".equals(p.getCode())).findFirst().orElseThrow();
+        assertEquals(10.0, plan.getPriceUsd());
+        long id = buyer();
+        // Farmer Pro was paid for a longer time than Business will be.
+        db.update("INSERT INTO user_subscriptions(user_id,plan_code,status,starts_at,expires_at,created_at) "
+                + "VALUES (?,'PRO_FARM','ACTIVE',now(),now()+interval '90 days',now())", id);
+        String code = "business-" + id;
+        when(bakong.generateKhqr(eq(10.0), eq("USD"), anyString())).thenReturn("qr-" + code);
+        when(bakong.md5Hex("qr-" + code)).thenReturn(code);
+        assertEquals(10.0, billing.createKhqrCheckout(id, new rupp.co.weather.features.billing.dto.CheckoutRequestDto("BUSINESS")).amount());
+        assertEquals(403, assertThrows(ApiException.class, () -> apiKeys.create(id, "Too early")).getStatus().value());
+
+        // The bank reports the Farmer Pro price: not enough for Business.
+        when(bakong.checkTransactionByMd5(code)).thenReturn(BANK_PAID);
+        assertFalse(billing.verifyPayment(id, code).subscriptionActivated());
+        assertEquals("PRO_FARM", billing.getEffectivePlan(id).getCode());
+
+        when(bakong.checkTransactionByMd5(code)).thenReturn(bakongAnswer(
+                "{\"responseCode\":0,\"data\":{\"toAccountId\":\"shop@test\",\"currency\":\"USD\",\"amount\":10}}"));
+        assertTrue(billing.verifyPayment(id, code).subscriptionActivated());
+        assertEquals("BUSINESS", billing.getEffectivePlan(id).getCode(), "the better plan counts, not the one that ends last");
+        assertEquals("BUSINESS", billing.getActiveSubscription(id).getPlanCode());
+        var made = apiKeys.create(id, "Paid");
+        assertEquals("1000", open("/api/v1/open/provinces", made.key()).getHeader("X-Daily-Limit"));
+
+        db.update("UPDATE user_subscriptions SET expires_at=now()-interval '1 second' WHERE user_id=? AND plan_code='BUSINESS'", id);
+        assertEquals("PRO_FARM", billing.getEffectivePlan(id).getCode(), "the older plan goes on");
+        assertEquals(403, open("/api/v1/open/provinces", made.key()).getStatus());
     }
 
     // ------------------------------------------------------------------ Telegram login
