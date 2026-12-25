@@ -156,6 +156,23 @@ public class BillingService {
         return checkWithBakong(tx);
     }
 
+    /** Asks Bakong first, so a payment that was already made starts the plan and is not lost. */
+    public PaymentStatusDto cancelPayment(Long userId, String md5) {
+        PaymentTransaction tx = transactionRepository.findByMd5AndUserId(md5.trim(), userId)
+                .orElseThrow(() -> ApiException.notFound("Payment transaction not found for md5=" + md5));
+        if (!"PENDING".equals(tx.getStatus())) return statusOf(tx);
+        try {
+            PaymentStatusDto checked = checkWithBakong(tx);
+            // PAID, or paid with other details: that one needs a person to look at it.
+            if (!"PENDING".equals(checked.status())) return checked;
+        } catch (RuntimeException ex) {
+            log.warn("Payment {} is cancelled without an answer from Bakong: {}", tx.getId(), ex.getClass().getSimpleName());
+        }
+        transactionTemplate.executeWithoutResult(status ->
+                transactionRepository.cancelPending(tx.getId(), OffsetDateTime.now().plusMinutes(1)));
+        return reload(tx);
+    }
+
     /** Also used for EXPIRED payments: Bakong may confirm a payment late, and older QR codes had no end time. */
     private PaymentStatusDto checkWithBakong(PaymentTransaction tx) {
         // Perform external Bakong HTTP call outside any database transaction
@@ -207,10 +224,11 @@ public class BillingService {
 
     /** Often at first, then less. The server stops {@value #CHECK_DAYS} days after checkout; the buyer can still ask for a check. */
     static OffsetDateTime nextCheck(PaymentTransaction tx, OffsetDateTime now) {
+        // The QR code may still be paid just after it was made, also when the buyer cancelled.
+        if (tx.getCreatedAt().plusMinutes(15).isAfter(now)) return now.plusMinutes(1);
         if ("EXPIRED".equals(tx.getStatus())) {
             return now.plusHours(tx.getExpiresAt().plusDays(7).isAfter(now) ? 6 : 24);
         }
-        if (tx.getCreatedAt().plusMinutes(15).isAfter(now)) return now.plusMinutes(1);
         if (tx.getCreatedAt().plusHours(2).isAfter(now)) return now.plusMinutes(5);
         return now.plusMinutes(30);
     }
