@@ -53,6 +53,12 @@ public class BillingController {
         return billingService.createKhqrCheckout(principal.userId(), request);
     }
 
+    @GetMapping("/pending")
+    @Operation(summary = "List the user's unfinished payments, so a closed payment window can be opened again")
+    public List<CheckoutResponseDto> pending(@AuthenticationPrincipal JwtService.JwtPrincipal principal) {
+        return billingService.listPendingPayments(principal.userId());
+    }
+
     @GetMapping("/verify/{md5}")
     @Operation(summary = "Check Bakong KHQR payment status by MD5 (via Direct or Cambodia Proxy) and activate plan")
     public PaymentStatusDto verify(

@@ -22,13 +22,14 @@ import tools.jackson.databind.JsonNode;
 
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.Year;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 
 /**
  * Provides Cambodia province leaderboards, side-by-side comparisons,
- * and historical climate/drought summaries via Open-Meteo Archive.
+ * and yearly climate summaries via Open-Meteo Archive.
  */
 @Service
 @RequiredArgsConstructor
@@ -53,25 +54,25 @@ public class AnalyticsService {
             switch (key) {
                 case "temp", "temperature" -> {
                     WeatherSnapshot w = weatherRepository.findTopByProvinceCodeOrderByFetchedAtDesc(p.getCode()).orElse(null);
-                    if (w != null && w.getTempC() != null) {
+                    if (w != null && w.getTempC() != null && recent(w.getFetchedAt())) {
                         rows.add(new RawRow(p, w.getTempC(), "°C", w.getFetchedAt()));
                     }
                 }
                 case "rain", "precip" -> {
                     WeatherSnapshot w = weatherRepository.findTopByProvinceCodeOrderByFetchedAtDesc(p.getCode()).orElse(null);
-                    if (w != null && w.getPrecipMm() != null) {
+                    if (w != null && w.getPrecipMm() != null && recent(w.getFetchedAt())) {
                         rows.add(new RawRow(p, w.getPrecipMm(), "mm", w.getFetchedAt()));
                     }
                 }
                 case "aqi", "pm25" -> {
                     AqiSnapshot a = aqiRepository.findTopByProvinceCodeOrderByFetchedAtDesc(p.getCode()).orElse(null);
-                    if (a != null && a.getPm25() != null) {
+                    if (a != null && a.getPm25() != null && recent(a.getFetchedAt())) {
                         rows.add(new RawRow(p, a.getPm25(), "µg/m³", a.getFetchedAt()));
                     }
                 }
                 case "uv" -> {
                     UvSnapshot u = uvRepository.findTopByProvinceCodeOrderByFetchedAtDesc(p.getCode()).orElse(null);
-                    if (u != null && u.getUv() != null) {
+                    if (u != null && u.getUv() != null && recent(u.getFetchedAt())) {
                         rows.add(new RawRow(p, u.getUv(), "UV", u.getFetchedAt()));
                     }
                 }
@@ -98,6 +99,12 @@ public class AnalyticsService {
         return ranked;
     }
 
+    /** The same 90 minutes as the dashboard readings. An old reading must not be ranked as if it were current. */
+    private static boolean recent(OffsetDateTime fetchedAt) {
+        OffsetDateTime now = OffsetDateTime.now();
+        return fetchedAt != null && !fetchedAt.isBefore(now.minusMinutes(90)) && !fetchedAt.isAfter(now.plusMinutes(5));
+    }
+
     public List<CurrentWeatherDto> compareLocations(List<String> codes) {
         if (codes == null || codes.isEmpty()) {
             throw ApiException.badRequest("Provide at least one location code to compare");
@@ -118,55 +125,10 @@ public class AnalyticsService {
         JsonNode archive = weatherService.getHistoricalArchive(loc.code(), startDate, endDate);
         JsonNode daily = archive != null ? archive.get("daily") : null;
 
-        double maxSum = 0;
-        int maxCount = 0;
-        double minSum = 0;
-        int minCount = 0;
-        double rainTotal = 0;
-        int rainyDays = 0;
-
-        if (daily != null) {
-            JsonNode maxArr = daily.get("temperature_2m_max");
-            JsonNode minArr = daily.get("temperature_2m_min");
-            JsonNode rainArr = daily.get("precipitation_sum");
-
-            if (maxArr != null && maxArr.isArray()) {
-                for (JsonNode n : maxArr) {
-                    if (n.isNumber()) {
-                        maxSum += n.asDouble();
-                        maxCount++;
-                    }
-                }
-            }
-            if (minArr != null && minArr.isArray()) {
-                for (JsonNode n : minArr) {
-                    if (n.isNumber()) {
-                        minSum += n.asDouble();
-                        minCount++;
-                    }
-                }
-            }
-            if (rainArr != null && rainArr.isArray()) {
-                for (JsonNode n : rainArr) {
-                    if (n.isNumber()) {
-                        double r = n.asDouble();
-                        rainTotal += r;
-                        if (r >= 1.0) rainyDays++;
-                    }
-                }
-            }
-        }
-
-        double avgMax = maxCount > 0 ? round1(maxSum / maxCount) : 0.0;
-        double avgMin = minCount > 0 ? round1(minSum / minCount) : 0.0;
-        double totalRain = round1(rainTotal);
-
-        String assessmentEn = totalRain < 1000.0
-                ? "Below-average annual rainfall (" + totalRain + " mm) — watch for dry-season irrigation shortages."
-                : "Healthy annual rainfall (" + totalRain + " mm across " + rainyDays + " rainy days).";
-        String assessmentKh = totalRain < 1000.0
-                ? "បរិមាណទឹកភ្លៀងប្រចាំឆ្នាំទាប (" + totalRain + " ម.ម) — គួរប្រុងប្រយ័ត្នការខ្វះទឹកស្រោចស្រព។"
-                : "បរិមាណទឹកភ្លៀងប្រចាំឆ្នាំសមស្រប (" + totalRain + " ម.ម ក្នុង " + rainyDays + " ថ្ងៃមានភ្លៀង)។";
+        int days = Year.of(safeYear).length();
+        List<Double> max = completeYear(daily, "temperature_2m_max", days);
+        List<Double> min = completeYear(daily, "temperature_2m_min", days);
+        List<Double> rain = completeYear(daily, "precipitation_sum", days);
 
         return new ClimateComparisonDto(
                 loc.code(),
@@ -174,13 +136,27 @@ public class AnalyticsService {
                 loc.nameKh(),
                 startDate,
                 endDate,
-                avgMax,
-                avgMin,
-                totalRain,
-                rainyDays,
-                assessmentEn,
-                assessmentKh
+                max == null ? null : round1(sum(max) / days),
+                min == null ? null : round1(sum(min) / days),
+                rain == null ? null : round1(sum(rain)),
+                rain == null ? null : (int) rain.stream().filter(mm -> mm >= 1.0).count()
         );
+    }
+
+    /** All values of the year, or null when a day is missing. A gap must never count as 0. */
+    private static List<Double> completeYear(JsonNode daily, String field, int days) {
+        JsonNode series = daily == null ? null : daily.get(field);
+        if (series == null || !series.isArray() || series.size() != days) return null;
+        List<Double> values = new ArrayList<>(days);
+        for (JsonNode n : series) {
+            if (!n.isNumber()) return null;
+            values.add(n.asDouble());
+        }
+        return values;
+    }
+
+    private static double sum(List<Double> values) {
+        return values.stream().mapToDouble(Double::doubleValue).sum();
     }
 
     private double round1(double v) {

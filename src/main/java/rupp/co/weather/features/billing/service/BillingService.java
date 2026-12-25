@@ -3,6 +3,7 @@ package rupp.co.weather.features.billing.service;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -29,6 +30,10 @@ import java.util.UUID;
 @Service
 @RequiredArgsConstructor
 public class BillingService {
+
+    private static final List<String> CHECKED_STATUSES = List.of("PENDING", "EXPIRED");
+    private static final int CHECK_BATCH = 20;
+    private static final int CHECK_DAYS = 30;
 
     private final SubscriptionPlanRepository planRepository;
     private final UserSubscriptionRepository subscriptionRepository;
@@ -113,8 +118,18 @@ public class BillingService {
                 .status("PENDING")
                 .createdAt(now)
                 .expiresAt(expiresAt)
+                .nextCheckAt(now.plusMinutes(1))
                 .build());
 
+        return checkoutOf(tx);
+    }
+
+    public List<CheckoutResponseDto> listPendingPayments(Long userId) {
+        return transactionRepository.findByUserIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
+                userId, "PENDING", OffsetDateTime.now(), Limit.of(3)).stream().map(this::checkoutOf).toList();
+    }
+
+    private CheckoutResponseDto checkoutOf(PaymentTransaction tx) {
         return new CheckoutResponseDto(
                 tx.getId(),
                 tx.getPlanCode(),
@@ -137,31 +152,68 @@ public class BillingService {
             return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PAID", true, tx.getPaidAt(), tx.getExpiresAt(), "Payment already verified.");
         }
 
-        if (!"PENDING".equals(tx.getStatus())) return statusOf(tx);
-        if (!tx.getExpiresAt().isAfter(OffsetDateTime.now())) {
-            transactionTemplate.executeWithoutResult(status -> transactionRepository.expirePending(tx.getId()));
-            return reload(tx);
-        }
+        if (!CHECKED_STATUSES.contains(tx.getStatus())) return statusOf(tx);
+        if (bakongProperties.isMockMode() && "PENDING".equals(tx.getStatus())) return activate(tx, "{\"mock\":true}");
+        return checkWithBakong(tx);
+    }
 
-        if (bakongProperties.isMockMode()) return activate(tx, "{\"mock\":true}");
-
+    /** Also used for EXPIRED payments: the QR code has no end time of its own, so it can be paid late. */
+    private PaymentStatusDto checkWithBakong(PaymentTransaction tx) {
         // Perform external Bakong HTTP call outside any database transaction
         JsonNode bakongRes = bakongClient.checkTransactionByMd5(tx.getMd5());
-        if (bakongRes == null) {
-            return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PENDING", false, null, tx.getExpiresAt(),
-                    "Waiting for payment (set BAKONG_ENABLED=true and BAKONG_TOKEN to verify live with Bakong).");
-        }
-
-        if (bakongRes.path("responseCode").isIntegralNumber() && bakongRes.path("responseCode").asInt() == 0) {
+        if (bakongRes != null && bakongRes.path("responseCode").isIntegralNumber() && bakongRes.path("responseCode").asInt() == 0) {
             if (!matchesPayment(tx, bakongRes.path("data"), bakongProperties.getAccountId())) {
+                log.error("Bakong reports payment {} as paid, but the details do not match. It needs a manual check.", tx.getId());
                 return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "FAILED", false, null, tx.getExpiresAt(),
                         "Payment details missing or inconsistent.");
             }
             return activate(tx, bakongRes.toString());
         }
 
+        // Only a clear "not paid" may close a payment. When Bakong gives no answer, it stays open and is checked again.
+        if ("PENDING".equals(tx.getStatus()) && notPaid(bakongRes) && !tx.getExpiresAt().isAfter(OffsetDateTime.now())) {
+            transactionTemplate.executeWithoutResult(status -> transactionRepository.expirePending(tx.getId()));
+            return reload(tx);
+        }
+        if (!"PENDING".equals(tx.getStatus())) return statusOf(tx);
         return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PENDING", false, null, tx.getExpiresAt(),
-                bakongRes.path("responseMessage").asString("Payment not received yet."));
+                bakongRes == null ? "Payment not confirmed yet." : bakongRes.path("responseMessage").asString("Payment not received yet."));
+    }
+
+    /** Bakong answers responseCode 1 with errorCode 1 (transaction not found) or 3 (transaction failed). */
+    private static boolean notPaid(JsonNode response) {
+        if (response == null || response.path("responseCode").asInt(-1) != 1) return false;
+        int error = response.path("errorCode").asInt(-1);
+        return error == 1 || error == 3;
+    }
+
+    /** Finds payments whose buyer closed the page. Each row is claimed first, so several pods never check it together. */
+    public void checkUnfinishedPayments() {
+        if (bakongProperties.isMockMode() || !bakongProperties.isEnabled()
+                || bakongProperties.getToken() == null || bakongProperties.getToken().isBlank()) return;
+        OffsetDateTime now = OffsetDateTime.now();
+        for (PaymentTransaction tx : transactionRepository.findDueForCheck(now, now.minusDays(CHECK_DAYS), Limit.of(CHECK_BATCH))) {
+            Integer claimed = transactionTemplate.execute(status ->
+                    transactionRepository.claimCheck(tx.getId(), now, nextCheck(tx, now)));
+            if (claimed == null || claimed != 1) continue;
+            try {
+                if (checkWithBakong(tx).subscriptionActivated()) log.info("Payment {} was confirmed by the background check", tx.getId());
+            } catch (RuntimeException ex) {
+                // Bakong is probably down. Every open payment stays open and is tried again later.
+                log.warn("Payment check stopped at payment {}: {}", tx.getId(), ex.getClass().getSimpleName());
+                return;
+            }
+        }
+    }
+
+    /** Often at first, then less. The server stops {@value #CHECK_DAYS} days after checkout; the buyer can still ask for a check. */
+    static OffsetDateTime nextCheck(PaymentTransaction tx, OffsetDateTime now) {
+        if ("EXPIRED".equals(tx.getStatus())) {
+            return now.plusHours(tx.getExpiresAt().plusDays(7).isAfter(now) ? 6 : 24);
+        }
+        if (tx.getCreatedAt().plusMinutes(15).isAfter(now)) return now.plusMinutes(1);
+        if (tx.getCreatedAt().plusHours(2).isAfter(now)) return now.plusMinutes(5);
+        return now.plusMinutes(30);
     }
 
     static boolean matchesPayment(PaymentTransaction tx, JsonNode data, String merchant) {
@@ -178,9 +230,14 @@ public class BillingService {
             OffsetDateTime now = OffsetDateTime.now();
             if (transactionRepository.markPaidIfPending(tx.getMd5(), tx.getUserId(), now, response) == 1) {
                 SubscriptionPlan plan = planRepository.findById(tx.getPlanCode()).orElseThrow();
+                subscriptionRepository.lockUser(tx.getUserId());
+                // Renewing the same plan early adds the new days after the days already paid for.
+                OffsetDateTime startsAt = subscriptionRepository
+                        .findTopByUserIdAndPlanCodeAndStatusOrderByExpiresAtDesc(tx.getUserId(), plan.getCode(), "ACTIVE")
+                        .map(UserSubscription::getExpiresAt).filter(end -> end.isAfter(now)).orElse(now);
                 subscriptionRepository.save(UserSubscription.builder()
                         .userId(tx.getUserId()).planCode(plan.getCode()).status("ACTIVE")
-                        .startsAt(now).expiresAt(now.plusDays(plan.getDurationDays())).createdAt(now).build());
+                        .startsAt(startsAt).expiresAt(startsAt.plusDays(plan.getDurationDays())).createdAt(now).build());
                 activatedPlan[0] = plan;
             }
         });

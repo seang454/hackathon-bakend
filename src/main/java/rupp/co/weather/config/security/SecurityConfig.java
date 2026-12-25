@@ -54,6 +54,7 @@ public class SecurityConfig {
                                 "/api/v1/auth/favorites/**",
                                 "/api/v1/billing/subscription",
                                 "/api/v1/billing/checkout",
+                                "/api/v1/billing/pending",
                                 "/api/v1/billing/verify/**",
                                 "/api/v1/notifications/subscribe",
                                 "/api/v1/notifications/subscriptions/**",
