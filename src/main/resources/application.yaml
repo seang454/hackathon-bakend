@@ -192,6 +192,7 @@ app:
       qr-expiration-minutes: ${BAKONG_QR_EXPIRATION_MINUTES:5}
       payment-pending-window-minutes: ${BAKONG_PAYMENT_PENDING_WINDOW_MINUTES:1440}
       poll-interval-ms: ${BAKONG_POLL_INTERVAL_MS:3000}
+      daily-request-limit: ${BAKONG_DAILY_REQUEST_LIMIT:100}
       test-mode: ${BAKONG_TEST_MODE:false}
       test-price: ${BAKONG_TEST_PRICE:0.01}
       mock-mode: ${BAKONG_MOCK_MODE:false}

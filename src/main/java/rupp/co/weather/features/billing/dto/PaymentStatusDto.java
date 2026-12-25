@@ -9,6 +9,8 @@ public record PaymentStatusDto(
         boolean subscriptionActivated,
         OffsetDateTime paidAt,
         OffsetDateTime expiresAt,
-        String message
+        String message,
+        /** BANK_LIMIT when Bakong cannot be asked anymore today. Otherwise null. */
+        String notice
 ) {
 }
