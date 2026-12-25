@@ -59,7 +59,8 @@ public class AgricultureAlertEvaluator {
         } catch (RuntimeException unavailable) {
             return HazardSignal.unknown(metric, collector.unavailable(WeatherEvidenceCollector.FORECAST_API));
         }
-        if (advice == null || "INSUFFICIENT_DATA".equals(advice.action())) {
+        // The water standing in a rice field is not measured, so there is neither a warning nor an all-clear.
+        if (advice == null || "INSUFFICIENT_DATA".equals(advice.action()) || "CHECK_WATER_LEVEL".equals(advice.action())) {
             return HazardSignal.unknown(metric, MISSING_MEASUREMENT);
         }
         String et0Unit = "mm".equals(source.dailyUnit("et0_fao_evapotranspiration")) ? "mm/day" : null;

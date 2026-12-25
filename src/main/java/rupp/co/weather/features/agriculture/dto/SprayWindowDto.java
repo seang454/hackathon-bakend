@@ -4,6 +4,7 @@ public record SprayWindowDto(
         String startTime,
         String endTime,
         double avgWindKph,
+        double maxGustKph,
         double maxRainProbPct,
         double avgTempC,
         String rating

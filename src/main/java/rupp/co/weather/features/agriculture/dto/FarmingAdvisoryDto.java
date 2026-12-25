@@ -15,6 +15,9 @@ public record FarmingAdvisoryDto(
         String cropStressLevel,
         Double currentVpdKpa,
         List<String> fieldRisksEn,
-        List<String> fieldRisksKh
+        List<String> fieldRisksKh,
+        boolean experimental,
+        String noticeEn,
+        String noticeKh
 ) {
 }
