@@ -12,6 +12,10 @@ public interface VillageRepository extends JpaRepository<Village, String> {
 
     List<Village> findByCommuneCodeOrderByCodeAsc(String communeCode);
 
+    /** Exact names only, in small letters. */
+    @Query("SELECT v FROM Village v WHERE LOWER(v.nameEn) IN :names OR v.nameKh IN :names ORDER BY v.code ASC")
+    List<Village> findByAnyName(@Param("names") java.util.Collection<String> names);
+
     @Query("""
             SELECT v FROM Village v
             WHERE LOWER(v.nameEn) LIKE LOWER(CONCAT('%', :q, '%'))

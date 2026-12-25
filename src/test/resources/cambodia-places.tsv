@@ -1,0 +1,1896 @@
+province	01	Banteay Meanchey	បន្ទាយមានជ័យ
+province	02	Battambang	បាត់ដំបង
+province	03	Kampong Cham	កំពង់ចាម
+province	04	Kampong Chhnang	កំពង់ឆ្នាំង
+province	05	Kampong Speu	កំពង់ស្ពឺ
+province	06	Kampong Thom	កំពង់ធំ
+province	07	Kampot	កំពត
+province	08	Kandal	កណ្ដាល
+province	09	Koh Kong	កោះកុង
+province	10	Kratie	ក្រចេះ
+province	11	Mondul Kiri	មណ្ឌលគិរី
+province	12	Phnom Penh	រាជធានីភ្នំពេញ
+province	13	Preah Vihear	ព្រះវិហារ
+province	14	Prey Veng	ព្រៃវែង
+province	15	Pursat	ពោធិ៍សាត់
+province	16	Ratanak Kiri	រតនគិរី
+province	17	Siemreap	សៀមរាប
+province	18	Sihanoukville	ព្រះសីហនុ
+province	19	Stung Treng	ស្ទឹងត្រែង
+province	20	Svay Rieng	ស្វាយរៀង
+province	21	Takeo	តាកែវ
+province	22	Otdar Meanchey	ឧត្ដរមានជ័យ
+province	23	Kep	កែប
+province	24	Pailin	ប៉ៃលិន
+province	25	Tboung Khmum	ត្បូងឃ្មុំ
+district	0102	Mangkul Bourei	មង្គលបូរី
+district	0103	Phnum Srok	ភ្នំស្រុក
+district	0104	Preah Net Preah	ព្រះនេត្រព្រះ
+district	0105	Ou Chrov	អូរជ្រៅ
+district	0106	Serei Saophoan	សិរីសោភ័ណ
+district	0107	Thma Puok	ថ្មពួក
+district	0108	Svay Chek	ស្វាយចេក
+district	0109	Malai	ម៉ាឡៃ
+district	0110	Paoy Paet	ប៉ោយប៉ែត
+district	0201	Banan	បាណន់
+district	0202	Thma Koul	ថ្មគោល
+district	0203	Battambang	បាត់ដំបង
+district	0204	Bavel	បវេល
+district	0205	Aek Phnum	ឯកភ្នំ
+district	0206	Moung Ruessei	មោងឫស្សី
+district	0207	Rotaknak Mundul	រតនមណ្ឌល
+district	0208	Sangkae	សង្កែ
+district	0209	Samlout	សំឡូត
+district	0210	Sampov Lun	សំពៅលូន
+district	0211	Phnum Proek	ភ្នំព្រឹក
+district	0212	Kamrieng	កំរៀង
+district	0213	Koas Krala	គាស់ក្រឡ
+district	0214	Rukh Kiri	រុក្ខគិរី
+district	0301	Batheay	បាធាយ
+district	0302	Chamkar Leu	ចំការលើ
+district	0303	Cheung Prey	ជើងព្រៃ
+district	0305	Kampong Cham	កំពង់ចាម
+district	0306	Kampong Siem	កំពង់សៀម
+district	0307	Kang Meas	កងមាស
+district	0308	Kaoh Soutin	កោះសូទិន
+district	0313	Prey Chhor	ព្រៃឈរ
+district	0314	Srei Santhor	ស្រីសន្ធរ
+district	0315	Stueng Trang	ស្ទឹងត្រង់
+district	0401	Baribour	បរិបូណ៌
+district	0402	Chul Kiri	ជលគីរី
+district	0403	Kampong Chhnang	កំពង់ឆ្នាំង
+district	0404	Kampong Leaeng	កំពង់លែង
+district	0405	Kampong Tralach	កំពង់ត្រឡាច
+district	0406	Rolea B'ier	រលាប្អៀរ
+district	0407	Sammeakki Mean Chey	សាមគ្គីមានជ័យ
+district	0408	Tuek Phos	ទឹកផុស
+district	0501	Basaed	បរសេដ្ឋ
+district	0502	Chbar Mon	ច្បារមន
+district	0503	Kong Pisei	គងពិសី
+district	0504	Aoral	ឱរ៉ាល់
+district	0506	Phnum Sruoch	ភ្នំស្រួច
+district	0507	Samraong Tong	សំរោងទង
+district	0508	Thpong	ថ្ពង
+district	0509	Odong Mae Chey	ឧដុង្គម៉ែជ័យ
+district	0510	Sammeakki Muni Chey	សាមគ្គីមុនីជ័យ
+district	0601	Baray	បារាយណ៍
+district	0602	Kampong Svay	កំពង់ស្វាយ
+district	0603	Stueng Saen	ស្ទឹងសែន
+district	0604	Prasat Ballang	ប្រាសាទបល្ល័ង្គ
+district	0605	Prasat Sambour	ប្រាសាទសំបូរ
+district	0606	Sandan	សណ្ដាន់
+district	0607	Santuk	សន្ទុក
+district	0608	Stoung	ស្ទោង
+district	0609	Tang Kouk	តាំងគោក
+district	0701	Angkor Chey	អង្គរជ័យ
+district	0702	Banteay Meas	បន្ទាយមាស
+district	0703	Chhuk	ឈូក
+district	0704	Chum Kiri	ជុំគិរី
+district	0705	Dang Tung	ដងទង់
+district	0706	Kampong Trach	កំពង់ត្រាច
+district	0707	Tuek Chhu	ទឹកឈូ
+district	0708	Kampot	កំពត
+district	0709	Bouk Kou	បូកគោ
+district	0801	Kandal Stueng	កណ្ដាលស្ទឹង
+district	0802	Kien Svay	កៀនស្វាយ
+district	0803	Khsach Kandal	ខ្សាច់កណ្ដាល
+district	0804	Kaoh Thum	កោះធំ
+district	0805	Leuk Daek	លើកដែក
+district	0806	Lvea Aem	ល្វាឯម
+district	0807	Mukh Kampul	មុខកំពូល
+district	0808	Angk Snuol	អង្គស្នួល
+district	0809	Ponhea Lueu	ពញាឮ
+district	0810	S'ang	ស្អាង
+district	0811	Ta Khmau	តាខ្មៅ
+district	0812	Sampov Pun	សំពៅពូន
+district	0813	Akrey Ksat	អរិយក្សត្រ
+district	0901	Botum Sakor	បុទុមសាគរ
+district	0902	Kiri Sakor	គិរីសាគរ
+district	0903	Kaoh Kong	កោះកុង
+district	0904	Khemmeakrakphumin	ខេមរភូមិន្ទ
+district	0905	Mundul Seima	មណ្ឌលសីមា
+district	0906	Srae Ambel	ស្រែ អំបិល
+district	0907	Thma Bang	ថ្មបាំង
+district	1001	Chhloung	ឆ្លូង
+district	1002	Kracheh	ក្រចេះ
+district	1003	Preaek Prasab	ព្រែកប្រសព្វ
+district	1004	Sambour	សំបូរ
+district	1005	Snuol	ស្នួល
+district	1006	Chet Borei	ចិត្របុរី
+district	1007	Ou Krieng Saen Chey	អូរគ្រៀងសែនជ័យ
+district	1101	Kaev Seima	កែវសីមា
+district	1102	Kaoh Nheaek	កោះញែក
+district	1103	Ou Reang	អូររាំង
+district	1104	Pechreada	ពេជ្រាដា
+district	1105	Saen Meaknourum	សែនមនោរម្យ
+district	1201	Chamkar Mon	ចំការមន
+district	1202	Doun Penh	ដូនពេញ
+district	1203	Prampir Meakkakra	៧មករា
+district	1204	Tuol Kouk	ទួលគោក
+district	1205	Dangkao	ដង្កោ
+district	1206	Mean Chey	មានជ័យ
+district	1207	Russey Keo	ឫស្សីកែវ
+district	1208	Saen Sokh	សែនសុខ
+district	1209	Pou Saen Chey	ពោធិ៍សែនជ័យ
+district	1210	Chbar Ampov	ច្បារអំពៅ
+district	1211	Chraoy Chongvar	ជ្រោយចង្វារ
+district	1212	Preaek Pnov	ព្រែកព្នៅ
+district	1213	Boeng Keng Kang	បឹងកេងកង
+district	1214	Kamboul	កំបូល
+district	1301	Chey Saen	ជ័យសែន
+district	1302	Chhaeb	ឆែប
+district	1303	Choam Ksan	ជាំក្សាន្ដ
+district	1304	Kuleaen	គូលែន
+district	1305	Rovieng	រវៀង
+district	1306	Sangkum Thmei	សង្គមថ្មី
+district	1307	Tbaeng Mean Chey	ត្បែងមានជ័យ
+district	1308	Preah Vihear	ព្រះវិហារ
+district	1401	Ba Phnum	បាភ្នំ
+district	1402	Kamchay Mear	កំចាយមារ
+district	1403	Kampong Trabaek	កំពង់ត្របែក
+district	1404	Kanhchriech	កញ្ជ្រៀច
+district	1405	Me Sang	មេសាង
+district	1406	Peam Chor	ពាមជរ
+district	1407	Peam Ro	ពាមរក៍
+district	1408	Pea Reang	ពារាំង
+district	1409	Preah Sdach	ព្រះស្ដេច
+district	1410	Prey Veng	ព្រៃវែង
+district	1411	Pur Rieng	ពោធិ៍រៀង
+district	1412	Sithor Kandal	ស៊ីធរកណ្ដាល
+district	1413	Svay Antor	ស្វាយអន្ទរ
+district	1501	Bakan	បាកាន
+district	1502	Kandieng	កណ្ដៀង
+district	1503	Krakor	ក្រគរ
+district	1504	Phnum Kravanh	ភ្នំក្រវ៉ាញ
+district	1505	Pousat	ពោធិ៍សាត់
+district	1506	Veal Veaeng	វាលវែង
+district	1507	Ta Lou Soen Chey	តាលោសែនជ័យ
+district	1601	Andoung Meas	អណ្ដូងមាស
+district	1602	Ban Lung	បានលុង
+district	1603	Bar Kaev	បរកែវ
+district	1604	Koun Mom	កូនមុំ
+district	1605	Lumphat	លំផាត់
+district	1606	Ou Chum	អូរជុំ
+district	1607	Ou Ya Dav	អូរយ៉ាដាវ
+district	1608	Ta Veaeng	តាវែង
+district	1609	Veun Sai	វើនសៃ
+district	1701	Angkor Chum	អង្គរជុំ
+district	1702	Angkor Thum	អង្គរធំ
+district	1703	Banteay Srei	បន្ទាយស្រី
+district	1704	Chi Kraeng	ជីក្រែង
+district	1706	Kralanh	ក្រឡាញ់
+district	1707	Puok	ពួក
+district	1709	Prasat Bakong	ប្រាសាទបាគង
+district	1710	Siem Reab	សៀមរាប
+district	1711	Sout Nikum	សូទ្រនិគម
+district	1712	Srei Snam	ស្រីស្នំ
+district	1713	Svay Leu	ស្វាយលើ
+district	1714	Varin	វ៉ារិន
+district	1715	Run Ta Aek Techou Saen	រុនតាឯកតេជោសែន
+district	1801	Preah Sihanouk	ព្រះសីហនុ
+district	1802	Prey Nub	ព្រៃនប់
+district	1803	Stueng Hav	ស្ទឹងហាវ
+district	1804	Kampong Seila	កំពង់សីលា
+district	1805	Kaoh Rung	កោះរ៉ុង
+district	1806	Kampong Saom	កំពង់សោម
+district	1901	Sesan	សេសាន
+district	1902	Siem Bouk	សៀមបូក
+district	1903	Siem Pang	សៀមប៉ាង
+district	1904	Stueng Traeng	ស្ទឹងត្រែង
+district	1905	Thala Barivat	ថាឡាបរិវ៉ាត់
+district	1906	Borei Ou Svay Senchey	បុរីអូរស្វាយសែនជ័យ
+district	2001	Chantrea	ចន្ទ្រា
+district	2002	Kampong Rou	កំពង់រោទិ៍
+district	2003	Rumduol	រំដួល
+district	2004	Romeas Haek	រមាសហែក
+district	2005	Svay Chrum	ស្វាយជ្រំ
+district	2006	Svay Rieng	ស្វាយរៀង
+district	2007	Svay Teab	ស្វាយទាប
+district	2008	Bavet	បាវិត
+district	2101	Angkor Borei	អង្គរបូរី
+district	2102	Bati	បាទី
+district	2103	Bourei Chulsar	បូរីជលសារ
+district	2104	Kiri Vung	គីរីវង់
+district	2105	Kaoh Andaet	កោះអណ្ដែត
+district	2106	Prey Kabbas	ព្រៃកប្បាស
+district	2107	Samraong	សំរោង
+district	2108	Doun Kaev	ដូនកែវ
+district	2109	Tram Kak	ត្រាំកក់
+district	2110	Treang	ទ្រាំង
+district	2201	Anlung Veaeng	អន្លង់វែង
+district	2202	Banteay Ampil	បន្ទាយអំពិល
+district	2203	Chong Kal	ចុងកាល់
+district	2204	Samraong	សំរោង
+district	2205	Trapeang Prasat	ត្រពាំងប្រាសាទ
+district	2301	Damnak Chang'aeu	ដំណាក់ចង្អើរ
+district	2302	Kaeb	កែប
+district	2401	Pailin	ប៉ៃលិន
+district	2402	Sala Krau	សាលាក្រៅ
+district	2501	Dambae	តំបែរ
+district	2502	Krouch Chhmar	ក្រូចឆ្មារ
+district	2503	Memut	មេមត់
+district	2504	Ou Reang Ov	អូររាំងឪ
+district	2505	Ponhea Kraek	ពញាក្រែក
+district	2506	Suong	សួង
+district	2507	Tboung Khmum	ត្បូងឃ្មុំ
+commune	010201	Banteay Neang	បន្ទាយនាង
+commune	010202	Bat Trang	បត់ត្រង់
+commune	010203	Chamnaom	ចំណោម
+commune	010204	Kouk Ballang	គោកបល្ល័ង្គ
+commune	010205	Koy Maeng	គយម៉ែង
+commune	010206	Ou Prasat	អូរប្រាសាទ
+commune	010207	Phnum Touch	ភ្នំតូច
+commune	010208	Rohat Tuek	រហាត់ទឹក
+commune	010209	Ruessei Kraok	ឫស្សីក្រោក
+commune	010210	Sambuor	សំបួរ
+commune	010211	Soea	សឿ
+commune	010212	Srah Reang	ស្រះរាំង
+commune	010213	Ta Lam	តាឡំ
+commune	010301	Nam Tau	ណាំតៅ
+commune	010302	Paoy Char	ប៉ោយចារ
+commune	010303	Punley	ពន្លៃ
+commune	010304	Spean Sraeng	ស្ពានស្រែង
+commune	010305	Srah Chik	ស្រះជីក
+commune	010306	Phnum Dei	ភ្នំដី
+commune	010401	Chhnuo Mean Chey	ឈ្នួរមានជ័យ
+commune	010402	Chub Vari	ជប់វារី
+commune	010403	Phnum Lieb	ភ្នំលៀប
+commune	010404	Prasat	ប្រាសាទ
+commune	010405	Preah Net Preah	ព្រះនេត្រព្រះ
+commune	010406	Rohal	រហាល
+commune	010407	Tean Kam	ទានកាំ
+commune	010408	Tuek Chour	ទឹកជោរ
+commune	010409	Bos Sbouv	បុស្បូវ
+commune	010501	Changha	ចង្ហា
+commune	010502	Koub	កូប
+commune	010503	Kuttasat	គុត្ដសត
+commune	010505	Samraong	សំរោង
+commune	010506	Souphi	សូភី
+commune	010507	Soeng	សឹង្ហ
+commune	010509	Ou Beichoan	អូរបីជាន់
+commune	010602	Kampong Svay	កំពង់ស្វាយ
+commune	010603	Kaoh Pong Sat	កោះពងសត្វ
+commune	010604	Mkak	ម្កាក់
+commune	010605	Ou Ambel	អូរអំបិល
+commune	010606	Phniet	ភ្នៀត
+commune	010607	Preah Punlea	ព្រះពន្លា
+commune	010608	Tuek Thla	ទឹកថ្លា
+commune	010701	Banteay Chhmar	បន្ទាយឆ្មារ
+commune	010702	Kouk Romiet	គោករមៀត
+commune	010703	Phum Thmei	ភូមិថ្មី
+commune	010704	Thma Puok	ថ្មពួក
+commune	010705	Kouk Kakthen	គោកកឋិន
+commune	010706	Kumru	គំរូ
+commune	010801	Phkoam	ផ្គាំ
+commune	010802	Sarongk	សារង្គ
+commune	010803	Sla Kram	ស្លក្រាម
+commune	010804	Svay Chek	ស្វាយចេក
+commune	010805	Ta Baen	តាបែន
+commune	010806	Ta Phou	តាផូ
+commune	010807	Treas	ទ្រាស
+commune	010808	Roluos	រលួស
+commune	010901	Boeng Beng	បឹងបេង
+commune	010902	Malai	ម៉ាឡៃ
+commune	010903	Ou Sampoar	អូរសំព័រ
+commune	010904	Ou Sralau	អូរស្រឡៅ
+commune	010905	Tuol Pongro	ទួលពង្រ
+commune	010906	Ta Kong	តាគង់
+commune	011001	Nimit	និមិត្ដ
+commune	011002	Paoy Paet	ប៉ោយប៉ែត
+commune	011003	Phsar Kandal	ផ្សារកណ្តាល
+commune	011004	Ou Chrov	អូរជ្រៅ
+commune	011005	Ou Ruessei	អូរឫស្សី
+commune	020101	Kantueu Muoy	កន្ទឺ ១
+commune	020102	Kantueu Pir	កន្ទឺ ២
+commune	020103	Bay Damram	បាយដំរាំ
+commune	020104	Chheu Teal	ឈើទាល
+commune	020105	Chaeng Mean Chey	ចែងមានជ័យ
+commune	020106	Phnum Sampov	ភ្នំសំពៅ
+commune	020107	Snoeng	ស្នឹង
+commune	020108	Ta Kream	តាគ្រាម
+commune	020201	Ta Pung	តាពូង
+commune	020202	Ta Meun	តាម៉ឺន
+commune	020203	Ou Ta Ki	អូរតាគី
+commune	020204	Chrey	ជ្រៃ
+commune	020205	Anlung Run	អន្លង់រុន
+commune	020206	Chrouy Sdau	ជ្រោយស្ដៅ
+commune	020207	Boeng Pring	បឹងព្រីង
+commune	020208	Kouk Khmum	គោកឃ្មុំ
+commune	020209	Bansay Traeng	បន្សាយត្រែង
+commune	020210	Rung Chrey	រូងជ្រៃ
+commune	020301	Tuol Ta Ek	ទួលតាឯក
+commune	020302	Prek Preah Sdach	ព្រែកព្រះស្ដេច
+commune	020303	Rottaknak	រតនៈ
+commune	020304	Chomkar Somraong	ចំការសំរោង
+commune	020305	Sla Ket	ស្លាកែត
+commune	020306	Kdol Doun Teav	ក្ដុលដូនទាវ
+commune	020307	OMal	អូរម៉ាល់
+commune	020308	wat Kor	វត្ដគរ
+commune	020309	Ou Char	អូរចារ
+commune	020310	Svay Por	ស្វាយប៉ោ
+commune	020401	Bavel	បវេល
+commune	020402	Khnach Romeas	ខ្នាចរមាស
+commune	020403	Lvea	ល្វា
+commune	020404	Prey Khpos	ព្រៃខ្ពស់
+commune	020405	Ampil Pram Daeum	អំពិលប្រាំដើម
+commune	020406	Kdol Ta Haen	ក្ដុលតាហែន
+commune	020407	Boeung Pram	បឹងប្រាំ
+commune	020408	Khlaeng Meas	ឃ្លាំងមាស
+commune	020409	Buovel	បូវិល
+commune	020501	Preaek Norin	ព្រែកនរិន្ទ
+commune	020502	Samraong Knong	សំរោងក្នុង
+commune	020503	Preaek Khpob	ព្រែកខ្ពប
+commune	020504	Preaek Luong	ព្រែកហ្លួង
+commune	020505	Peam Aek	ពាមឯក
+commune	020506	Prey Chas	ព្រៃចាស់
+commune	020507	Kaoh Chiveang	កោះជីវាំង
+commune	020601	Moung	មោង
+commune	020602	Kear	គារ
+commune	020603	Prey Svay	ព្រៃស្វាយ
+commune	020604	Ruessei Krang	ឫស្សីក្រាំង
+commune	020605	Chrey	ជ្រៃ
+commune	020606	Ta Loas	តាលាស់
+commune	020607	Kakaoh	កកោះ
+commune	020608	Prey Touch	ព្រៃតូច
+commune	020609	Robas Mongkol	របស់មង្គល
+commune	020701	Sdau	ស្ដៅ
+commune	020702	Andaeuk Haeb	អណ្ដើកហែប
+commune	020703	Phlov Meas	ផ្លូវមាស
+commune	020704	Traeng	ត្រែង
+commune	020705	Reaksmei Songha	រស្មីសង្ហារ
+commune	020801	Anlung Vil	អន្លង់វិល
+commune	020802	Norea	នរា
+commune	020803	Ta Pon	តាប៉ុន
+commune	020804	Roka	រកា
+commune	020805	Kampong Preah	កំពង់ព្រះ
+commune	020806	Kampong Prieng	កំពង់ព្រៀង
+commune	020807	Reang Kesei	រាំងកេសី
+commune	020808	Ou Dambang Muoy	អូរដំបង ១
+commune	020809	Ou Dambang Pir	អូរដំបង ២
+commune	020810	Vaot Ta Muem	វត្ដតាមិម
+commune	020901	Ta Taok	តាតោក
+commune	020902	Kampong Lpov	កំពង់ល្ពៅ
+commune	020903	Ou Samrel	អូរសំរិល
+commune	020904	Sung	ស៊ុង
+commune	020905	Samlout	សំឡូត
+commune	020906	Mean Chey	មានជ័យ
+commune	020907	Ta Sanh	តាសាញ
+commune	021001	Sampov Lun	សំពៅលូន
+commune	021002	Angkor Ban	អង្គរបាន
+commune	021003	Ta Sda	តាស្ដា
+commune	021004	Santepheap	សន្ដិភាព
+commune	021005	Serei Mean Chey	សេរីមានជ័យ
+commune	021006	Chrey Seima	ជ្រៃសីមា
+commune	021101	Phnum Proek	ភ្នំព្រឹក
+commune	021102	Pech Chenda	ពេជ្រចិន្ដា
+commune	021104	Barang Thleak	បារាំងធ្លាក់
+commune	021105	Ou Rumduol	អូររំដួល
+commune	021106	Bour	បួរ
+commune	021201	Kamrieng	កំរៀង
+commune	021202	Boeng Reang	បឹងរាំង
+commune	021203	Ou Da	អូរដា
+commune	021204	Trang	ត្រាង
+commune	021205	Ta Saen	តាសែន
+commune	021206	Ta Krei	តាក្រី
+commune	021301	Thipakdei	ធិបតី
+commune	021302	Kaos Krala	គាស់ក្រឡ
+commune	021303	Hab	ហប់
+commune	021304	Preah Phos	ព្រះផុស
+commune	021305	Doun Ba	ដូនបា
+commune	021306	Chhnal Moan	ឆ្នាល់មាន់
+commune	021401	Preaek Chik	ព្រែកជីក
+commune	021402	Prey Tralach	ព្រៃត្រឡាច
+commune	021403	Basak	បាសាក់
+commune	021404	Mukh Rea	មុខរាហ៍
+commune	021405	Sdok Pravoek	ស្តុកប្រវឹក
+commune	030101	Batheay	បាធាយ
+commune	030102	Chbar Ampov	ច្បារអំពៅ
+commune	030103	Chealea	ជាលា
+commune	030104	Cheung Prey	ជើងព្រៃ
+commune	030105	Me Pring	មេព្រីង
+commune	030106	Phav	ផ្អាវ
+commune	030107	Sambour	សំបូរ
+commune	030108	Sandaek	សណ្ដែក
+commune	030109	Tang Krang	តាំងក្រាំង
+commune	030110	Tang Krasang	តាំងក្រសាំង
+commune	030111	Trab	ត្រប់
+commune	030112	Tumnob	ទំនប់
+commune	030201	Bos Khnor	បុសខ្នុរ
+commune	030202	Chamkar Andoung	ចំការអណ្ដូង
+commune	030203	Cheyyou	ជយោ
+commune	030204	Lvea Leu	ល្វាលើ
+commune	030205	Spueu	ស្ពឺ
+commune	030206	Svay Teab	ស្វាយទាប
+commune	030207	Ta Ong	តាអុង
+commune	030208	Ta Prok	តាប្រុក
+commune	030301	Khnor Dambang	ខ្នុរដំបង
+commune	030302	Kouk Rovieng	គោករវៀង
+commune	030303	Pdau Chum	ផ្ដៅជុំ
+commune	030304	Prey Char	ព្រៃចារ
+commune	030305	Pring Chrum	ព្រីងជ្រុំ
+commune	030306	Sampong Chey	សំពងជ័យ
+commune	030307	Sdaeung Chey	ស្ដើងជ័យ
+commune	030308	Soutib	សូទិព្វ
+commune	030309	Sramar	ស្រម៉រ
+commune	030310	Trapeang Kor	ត្រពាំងគរ
+commune	030501	Boeng Kok	បឹងកុក
+commune	030502	Kampong Cham	កំពង់ចាម
+commune	030503	Sambuor Meas	សំបួរមាស
+commune	030504	Veal Vung	វាលវង់
+commune	030601	Ampil	អំពិល
+commune	030602	Hanchey	ហាន់ជ័យ
+commune	030603	Kien Chrey	កៀនជ្រៃ
+commune	030604	Kokor	គគរ
+commune	030605	Kaoh Mitt	កោះមិត្ដ
+commune	030606	Kaoh Roka	កោះរកា
+commune	030607	Kaoh Samraong	កោះសំរោង
+commune	030608	Kaoh Tontuem	កោះទន្ទឹម
+commune	030609	Krala	ក្រឡា
+commune	030610	Ou Svay	អូរស្វាយ
+commune	030611	Ro'ang	រអាង
+commune	030612	Rumchek	រំចេក
+commune	030613	Srak	ស្រក
+commune	030614	Trean	ទ្រាន
+commune	030615	Vihea Thum	វិហារធំ
+commune	030701	Angkor Ban	អង្គរបាន
+commune	030702	Kang Ta Noeng	កងតាណឹង
+commune	030703	Khchau	ខ្ចៅ
+commune	030704	Peam Chi Kang	ពាមជីកង
+commune	030705	Preaek Koy	ព្រែកកុយ
+commune	030706	Preaek Krabau	ព្រែកក្របៅ
+commune	030707	Reay Pay	រាយប៉ាយ
+commune	030708	Roka Ar	រកាអារ
+commune	030709	Roka Koy	រកាគយ
+commune	030710	Sdau	ស្ដៅ
+commune	030711	Sour Kong	សូរគង
+commune	030801	Kampong Reab	កំពង់រាប
+commune	030802	Kaoh Sotin	កោះសូទិន
+commune	030803	Lve	ល្វេ
+commune	030804	Moha Leaph	មហាលាភ
+commune	030805	Moha Khnhoung	មហាខ្ញូង
+commune	030806	Peam Prathnuoh	ពាមប្រធ្នោះ
+commune	030807	Pongro	ពង្រ
+commune	030808	Preaek Ta Nong	ព្រែកតានង់
+commune	031301	Baray	បារាយណ៍
+commune	031302	Boeng Nay	បឹងណាយ
+commune	031303	Chrey Vien	ជ្រៃវៀន
+commune	031304	Khvet Thum	ខ្វិតធំ
+commune	031305	Kor	គរ
+commune	031306	Krouch	ក្រូច
+commune	031307	Lvea	ល្វា
+commune	031308	Mien	មៀន
+commune	031309	Prey Chhor	ព្រៃឈរ
+commune	031310	Sou Saen	សូរ្យសែន
+commune	031311	Samraong	សំរោង
+commune	031312	Srangae	ស្រង៉ែ
+commune	031313	Thma Pun	ថ្មពូន
+commune	031314	Tong Rong	តុងរ៉ុង
+commune	031315	Trapeang Preah	ត្រពាំងព្រះ
+commune	031401	Baray	បារាយណ៍
+commune	031402	Chi Bal	ជីបាល
+commune	031403	Khnar Sa	ខ្នារស
+commune	031404	Kaoh Andaet	កោះអណ្ដែត
+commune	031405	Mean Chey	មានជ័យ
+commune	031406	Phteah Kandal	ផ្ទះកណ្ដាល
+commune	031407	Pram Yam	ប្រាំយ៉ាម
+commune	031408	Preaek Dambouk	ព្រែកដំបូក
+commune	031409	Preaek Pou	ព្រែកពោធិ
+commune	031410	Preaek Rumdeng	ព្រែករំដេង
+commune	031411	Ruessei Srok	ឫស្សីស្រុក
+commune	031412	Svay Pou	ស្វាយពោធិ
+commune	031413	Svay Khsach Phnum	ស្វាយខ្សាច់ភ្នំ
+commune	031414	Tong Tralach	ទងត្រឡាច
+commune	031501	Areak Tnaot	អារក្សត្នោត
+commune	031503	Dang Kdar	ដងក្ដារ
+commune	031504	Khpob Ta Nguon	ខ្ពបតាងួន
+commune	031505	Me Sar Chrey	មេសរជ្រៃ
+commune	031506	Ou Mlu	អូរម្លូ
+commune	031507	Peam Kaoh Sna	ពាមកោះស្នា
+commune	031508	Preah Andoung	ព្រះអណ្ដូង
+commune	031509	Preaek Bak	ព្រែកបាក់
+commune	031510	Preak Kak	ព្រែកកក់
+commune	031512	Soupheas	សូភាស
+commune	031513	Tuol Preah Khleang	ទួលព្រះឃ្លាំង
+commune	031514	Tuol Sambuor	ទួលសំបួរ
+commune	040101	Anhchanh Rung	អញ្ចាញរូង
+commune	040102	Chhnok Tru	ឆ្នុកទ្រូ
+commune	040103	Chak	ចក
+commune	040104	Khon Rang	ខុនរ៉ង
+commune	040105	Kampong Preah Kokir	កំពង់ព្រះគគីរ
+commune	040106	Melum	មេលំ
+commune	040107	Phsar	ផ្សារ
+commune	040108	Pech Changvar	ពេជចង្វារ
+commune	040109	Popel	ពពេល
+commune	040110	Punley	ពន្លៃ
+commune	040111	Trapeang Chan	ត្រពាំងចាន់
+commune	040201	Chul Sar	ជលសា
+commune	040202	Kaoh Thkouv	កោះថ្កូវ
+commune	040203	Kampong Os	កំពង់អុស
+commune	040204	Peam Chhkaok	ពាមឆ្កោក
+commune	040205	Prey Kri	ព្រៃគ្រី
+commune	040301	Phsar Chhnang	ផ្សារឆ្នាំង
+commune	040302	Kampong Chhnang	កំពង់ឆ្នាំង
+commune	040303	B'er	ប្អេរ
+commune	040304	Khsam	ខ្សាម
+commune	040401	Chranouk	ច្រណូក
+commune	040402	Dar	ដារ
+commune	040403	Kampong Hau	កំពង់ហៅ
+commune	040404	Phlov Tuk	ផ្លូវទូក
+commune	040405	Pou	ពោធិ៍
+commune	040406	Pralay Meas	ប្រឡាយមាស
+commune	040407	Samraong Saen	សំរោងសែន
+commune	040408	Svay Rumpear	ស្វាយរំពារ
+commune	040409	Trangel	ត្រងិល
+commune	040501	Ampil Tuek	អំពិលទឹក
+commune	040502	Chhuk Sa	ឈូកស
+commune	040503	Chres	ច្រេស
+commune	040504	Kampong Tralach	កំពង់ត្រឡាច
+commune	040505	Lungveaek	លង្វែក
+commune	040506	Ou Ruessei	អូរឫស្សី
+commune	040507	Peani	ពានី
+commune	040508	Saeb	សែប
+commune	040509	Ta Ches	តាជេស
+commune	040510	Thma Ed	ថ្មឥដ្ឋ
+commune	040601	Andoung Snay	អណ្ដូងស្នាយ
+commune	040602	Banteay Preal	បន្ទាយព្រាល
+commune	040603	Cheung Kreav	ជើងគ្រាវ
+commune	040604	Chrey Bak	ជ្រៃបាក់
+commune	040605	Kouk Banteay	គោកបន្ទាយ
+commune	040606	Krang Leav	ក្រាំងលាវ
+commune	040607	Pongro	ពង្រ
+commune	040608	Prasnoeb	ប្រស្នឹប
+commune	040609	Prey Mul	ព្រៃមូល
+commune	040610	Rolea B'ier	រលាប្អៀរ
+commune	040611	Srae Thmei	ស្រែថ្មី
+commune	040612	Svay Chrum	ស្វាយជ្រុំ
+commune	040613	Tuek Hout	ទឹកហូត
+commune	040614	Phnum Krang Dei Meas	ភ្នំក្រាំងដីមាស
+commune	040701	Chhean Laeung	ឈានឡើង
+commune	040702	Khna Chhmar	ខ្នារឆ្មារ
+commune	040703	Krang Lvea	ក្រាំងល្វា
+commune	040704	Peam	ពាម
+commune	040705	Sedthei	សេដ្ឋី
+commune	040706	Svay	ស្វាយ
+commune	040707	Svay Chuk	ស្វាយជុក
+commune	040708	Tbaeng Khpuos	ត្បែងខ្ពស់
+commune	040709	Thlok Vien	ធ្លកវៀន
+commune	040801	Akphivoad	អភិវឌ្ឍន៍
+commune	040802	Chieb	ជៀប
+commune	040803	Chaong Maong	ចោងម៉ោង
+commune	040804	Kbal Tuek	ក្បាលទឹក
+commune	040805	Khlong Popok	ខ្លុងពពក
+commune	040806	Krang Skear	ក្រាំងស្គារ
+commune	040807	Tang Krasang	តាំងក្រសាំង
+commune	040808	Tuol Khpos	ទួលខ្ពស់
+commune	040809	Kdol Saen Chey	ក្តុលសែនជ័យ
+commune	050101	Basaed	បរសេដ្ឋ
+commune	050102	Kat Phluk	កាត់ភ្លុក
+commune	050103	Nitean	និទាន
+commune	050104	Pheakdei	ភក្ដី
+commune	050105	Pheari Mean Chey	ភារីមានជ័យ
+commune	050106	Phong	ផុង
+commune	050107	Pou Angkrang	ពោធិអង្ក្រង
+commune	050108	Pou Chamraeun	ពោធិ៍ចំរើន
+commune	050109	Pou Mreal	ពោធិ៍ម្រាល
+commune	050110	Svay Chacheb	ស្វាយចចិប
+commune	050111	Tuol Ampil	ទួលអំពិល
+commune	050112	Tuol Sala	ទួលសាលា
+commune	050113	Kak	កក់
+commune	050114	Svay Rumpear	ស្វាយរំពារ
+commune	050115	Preah Khae	ព្រះខែ
+commune	050201	Chbar Mon	ច្បារមន
+commune	050202	Kandaol Dom	កណ្ដោលដុំ
+commune	050203	Rokar Thum	រការធំ
+commune	050204	Sopoar Tep	សុព័រទេព
+commune	050205	Svay Kravan	ស្វាយក្រវ៉ាន់
+commune	050301	Ang Popel	អង្គពពេល
+commune	050302	Chungruk	ជង្រុក
+commune	050303	Moha Ruessei	មហាឫស្សី
+commune	050304	Pech Muni	ពេជ្រមុនី
+commune	050305	Preah Nipean	ព្រះនិព្វាន
+commune	050306	Prey Nheat	ព្រៃញាតិ
+commune	050307	Prey Vihea	ព្រៃវិហារ
+commune	050308	Roka Kaoh	រកាកោះ
+commune	050309	Sdok	ស្ដុក
+commune	050310	Snam Krapeu	ស្នំក្រពើ
+commune	050311	Srang	ស្រង់
+commune	050312	Tuek L'ak	ទឹកល្អក់
+commune	050313	Veal	វាល
+commune	050401	Haong Samnam	ហោងសំណំ
+commune	050402	Reaksmei Sammeakki	រស្មីសាមគ្គី
+commune	050403	Trapeang Chou	ត្រពាំងជោ
+commune	050404	Sangkae Satob	សង្កែសាទប
+commune	050405	Ta Sal	តាសាល
+commune	050601	Chambak	ចំបក់
+commune	050602	Choam Sangkae	ជាំសង្កែ
+commune	050603	Dambouk Rung	ដំបូករូង
+commune	050604	Kiri Voan	គិរីវន្ដ
+commune	050605	Krang Dei Vay	ក្រាំងដីវ៉ាយ
+commune	050606	Moha Sang	មហាសាំង
+commune	050607	Ou	អូរ
+commune	050608	Prey Rumduol	ព្រៃរំដួល
+commune	050609	Prey Kmeng	ព្រៃក្មេង
+commune	050610	Tang Samraong	តាំងសំរោង
+commune	050611	Tang Sya	តាំងស្យា
+commune	050613	Traeng Trayueng	ត្រែងត្រយឹង
+commune	050614	Yeay Mau Pech Nil	យាយម៉ៅពេជ្រនិល
+commune	050701	Roleang Chak	រលាំងចក
+commune	050702	Kahaeng	កាហែង
+commune	050703	Khtum Krang	ខ្ទុំក្រាំង
+commune	050704	Krang Ampil	ក្រាំងអំពិល
+commune	050705	Pneay	ព្នាយ
+commune	050706	Roleang Kreul	រលាំងគ្រើល
+commune	050707	Samrong Tong	សំរោងទង
+commune	050708	Sambour	សំបូរ
+commune	050709	Saen Dei	សែងដី
+commune	050710	Skuh	ស្គុះ
+commune	050711	Tang Krouch	តាំងក្រូច
+commune	050712	Thoam Ta Ar	ធម្មតាអរ
+commune	050713	Trapeang Kong	ត្រពាំងគង
+commune	050714	Tumpoar Meas	ទំព័រមាស
+commune	050715	Voa Sar	វល្លិសរ
+commune	050801	Amleang	អមលាំង
+commune	050802	Meaknourum	មនោរម្យ
+commune	050804	Prambei Mum	ប្រាំបីមុម
+commune	050805	Rung Roeang	រុងរឿង
+commune	050806	Toap Mean	ទ័ពមាន
+commune	050807	Veal Pun	វាលពន់
+commune	050808	Yea Ang	យាអង្គ
+commune	050901	Veang Chas	វាំងចាស់
+commune	050902	Veal Pung	វាលពង់
+commune	050903	Trach Tong	ត្រាចទង
+commune	050904	Preah Srae	ព្រះស្រែ
+commune	050905	Khsem Khsan	ក្សេមក្សាន្ដ
+commune	051001	Chan Saen	ចាន់សែន
+commune	051002	Cheung Roas	ជើងរាស់
+commune	051003	Chumpu Proek	ជំពូព្រឹក្ស
+commune	051004	Krang Chek	ក្រាំងចេក
+commune	051005	Mean Chey	មានជ័យ
+commune	051006	Prey Krasang	ព្រៃក្រសាំង
+commune	051007	Yut Sammeakki	យុទ្ធសាមគ្គី
+commune	051008	Damnak Reang	ដំណាក់រាំង
+commune	051009	Peang Lvea	ពាំងល្វា
+commune	051010	Phnum Touch	ភ្នំតូច
+commune	060101	Bak Sna	បាក់ស្នា
+commune	060102	Ballang	បល្ល័ង្គ
+commune	060103	Baray	បារាយណ៍
+commune	060104	Boeng	បឹង
+commune	060105	Chaeung Daeung	ចើងដើង
+commune	060107	Chhuk Khsach	ឈូកខ្សាច់
+commune	060108	Chong Doung	ចុងដូង
+commune	060110	Kokir Thum	គគីធំ
+commune	060111	Krava	ក្រវ៉ា
+commune	060117	Tnaot Chum	ត្នោតជុំ
+commune	060201	Chey	ជ័យ
+commune	060202	Damrei Slab	ដំរីស្លាប់
+commune	060203	Kampong Kou	កំពង់គោ
+commune	060204	Kampong Svay	កំពង់ស្វាយ
+commune	060205	Nipech	នីពេជ
+commune	060206	Phat Sanday	ផាត់សណ្ដាយ
+commune	060207	San Ko	សាន់គ
+commune	060208	Tbaeng	ត្បែង
+commune	060209	Trapeang Ruessei	ត្រពាំងឫស្សី
+commune	060210	Kdei Doung	ក្ដីដូង
+commune	060211	Prey Kuy	ព្រៃគុយ
+commune	060301	Damrei Choan Khla	ដំរីជាន់ខ្លា
+commune	060302	Kampong Thum	កំពង់ធំ
+commune	060303	Kampong Roteh	កំពង់រទេះ
+commune	060304	Ou Kanthor	អូរកន្ធរ
+commune	060306	Kampong Krabau	កំពង់ក្របៅ
+commune	060308	Prey Ta Hu	ព្រៃតាហ៊ូ
+commune	060309	Achar Leak	អាចារ្យលាក់
+commune	060310	Srayouv	ស្រយ៉ូវ
+commune	060401	Doung	ដូង
+commune	060402	Kraya	ក្រយា
+commune	060403	Phan Nheum	ផាន់ញើម
+commune	060404	Sakream	សាគ្រាម
+commune	060405	Sala Visai	សាលាវិស័យ
+commune	060406	Sammeakki	សាមគ្គី
+commune	060407	Tuol Kreul	ទួលគ្រើល
+commune	060501	Chhuk	ឈូក
+commune	060502	Koul	គោល
+commune	060503	Sambour	សំបូរណ៍
+commune	060504	Sraeung	ស្រើង
+commune	060505	Tang Krasau	តាំងក្រសៅ
+commune	060601	Chheu Teal	ឈើទាល
+commune	060602	Dang Kambet	ដងកាំបិត
+commune	060603	Klaeng	ក្លែង
+commune	060604	Mean Rit	មានរិទ្ធ
+commune	060605	Mean Chey	មានជ័យ
+commune	060606	Ngon	ងន
+commune	060607	Sandan	សណ្ដាន់
+commune	060608	Sochet	សុចិត្រ
+commune	060609	Tum Ring	ទំរីង
+commune	060701	Boeng Lvea	បឹងល្វា
+commune	060702	Chroab	ជ្រាប់
+commune	060703	Kampong Thma	កំពង់ថ្ម
+commune	060704	Kakaoh	កកោះ
+commune	060705	Kraya	ក្រយា
+commune	060706	Pnov	ព្នៅ
+commune	060707	Prasat	ប្រាសាទ
+commune	060708	Tang Krasang	តាំងក្រសាំង
+commune	060709	Ti Pou	ទីពោ
+commune	060710	Tboung Krapeu	ត្បូងក្រពើ
+commune	060801	Banteay Stoung	បន្ទាយស្ទោង
+commune	060802	Chamna Kraom	ចំណាក្រោម
+commune	060803	Chamna Leu	ចំណាលើ
+commune	060804	Kampong Chen Cheung	កំពង់ចិនជើង
+commune	060805	Kampong Chen Tboung	កំពង់ចិនត្បូង
+commune	060806	Msa Krang	ម្សាក្រង
+commune	060807	Peam Bang	ពាមបាង
+commune	060808	Popok	ពពក
+commune	060809	Pralay	ប្រឡាយ
+commune	060810	Preah Damrei	ព្រះដំរី
+commune	060811	Rung Roeang	រុងរឿង
+commune	060812	Samprouch	សំព្រោជ
+commune	060813	Trea	ទ្រា
+commune	060901	Pungro	ពង្រ
+commune	060902	Chraneang	ច្រនាង
+commune	060903	Chrolong	ជ្រលង
+commune	060904	Triel	ទ្រៀល
+commune	060905	Sou Young	សូយោង
+commune	060906	Sralau	ស្រឡៅ
+commune	060907	Svay Phleung	ស្វាយភ្លើង
+commune	060908	Andoung Pou	អណ្ដូងពោធិ៍
+commune	070101	Ang Phnum Touch	អង្គភ្នំតូច
+commune	070102	Ankor Chey	អង្គរជ័យ
+commune	070103	Champei	ចំប៉ី
+commune	070104	Dambouk Khpuos	ដំបូកខ្ពស់
+commune	070105	Dan Koum	ដានគោម
+commune	070106	Daeum Doung	ដើមដូង
+commune	070107	Mroum	ម្រោម
+commune	070108	Phnum Kong	ភ្នំកុង
+commune	070109	Praphnum	ប្រភ្នំ
+commune	070110	Samlanh	សំឡាញ
+commune	070111	Tani	តានី
+commune	070201	Banteay Meas Khang Kaeut	បន្ទាយមាសខាងកើត
+commune	070202	Banteay Meas Khang Lech	បន្ទាយមាសខាងលិច
+commune	070203	Prey Tonle	ព្រៃទន្លេ
+commune	070204	Samraong Kraom	សំរោងក្រោម
+commune	070205	Samraong Leu	សំរោងលើ
+commune	070206	Sdach Kung Khang Cheung	ស្ដេចគង់ខាងជើង
+commune	070207	Sdach Kung Khang Lech	ស្ដេចគង់ខាងលិច
+commune	070208	Sdach Kung Khang Tboung	ស្ដេចគង់ខាងត្បូង
+commune	070209	Tnoat Chong Srang	ត្នោតចុងស្រង់
+commune	070210	Trapeang Sala Khang Kaeut	ត្រពាំងសាលាខាងកើត
+commune	070211	Trapeang Sala Khang Lech	ត្រពាំងសាលាខាងលិច
+commune	070212	Tuk Meas Khang Kaeut	ទូកមាសខាងកើត
+commune	070213	Tuk Meas Khang Lech	ទូកមាសខាងលិច
+commune	070214	Voat Ang Khang Cheung	វត្ដអង្គខាងជើង
+commune	070215	Voat Ang Khang Tboung	វត្ដអង្គខាងត្បូង
+commune	070301	Ba Niev	បានៀវ
+commune	070302	Ta Kaen	តាកែន
+commune	070303	Boeng Nimul	បឹងនិមល
+commune	070304	Chhuk	ឈូក
+commune	070305	Doun Yay	ដូនយ៉យ
+commune	070306	Krang Sbouv	ក្រាំងស្បូវ
+commune	070307	Krang Snay	ក្រាំងស្នាយ
+commune	070308	Lbaeuk	ល្បើក
+commune	070309	Trapeang Phleang	ត្រពាំងភ្លាំង
+commune	070310	Mean Chey	មានជ័យ
+commune	070311	Neareay	នារាយណ៍
+commune	070312	Satv Pong	សត្វពង
+commune	070313	Trapeang Bei	ត្រពាំងបី
+commune	070314	Trameaeng	ត្រមែង
+commune	070315	Dechou Akphivoad	តេជោអភិវឌ្ឍន៍
+commune	070401	Chres	ច្រេស
+commune	070402	Chumpu Voan	ជំពូវន្ដ
+commune	070403	Snay Anhchit	ស្នាយអញ្ជិត
+commune	070404	Srae Chaeng	ស្រែចែង
+commune	070405	Srae Knong	ស្រែក្នុង
+commune	070406	Srae Samraong	ស្រែសំរោង
+commune	070407	Trapeang Reang	ត្រពាំងរាំង
+commune	070501	Damnak Sokram	ដំណាក់សុក្រំ
+commune	070502	Dang Tung	ដងទង់
+commune	070503	Khcheay Khang Cheung	ឃ្ជាយខាងជើង
+commune	070504	Khcheay Khang Tboung	ខ្ជាយខាងត្បូង
+commune	070505	Mean Rit	មានរិទ្ធិ
+commune	070506	Srae Chea Khang Cheung	ស្រែជាខាងជើង
+commune	070507	Srae Chea Khang Tboung	ស្រែជាខាងត្បូង
+commune	070508	Totung	ទទុង
+commune	070509	Ang Romeas	អង្គ រមាស
+commune	070510	L'ang	ល្អាង
+commune	070601	Boeng Sala Khang Cheung	បឹងសាលាខាងជើង
+commune	070602	Boeng Sala Khang Tboung	បឹងសាលាខាងត្បូង
+commune	070603	Damnak Kantuot Khang Cheung	ដំណាក់កន្ទួតខាងជើង
+commune	070604	Damnak Kantuot Khang Tboung	ដំណាក់កន្ទួតខាងត្បូង
+commune	070605	Kampong Trach Khang Kaeut	កំពង់ត្រាចខាងកើត
+commune	070606	Kampong Trach Khang Lech	កំពង់ត្រាចខាងលិច
+commune	070607	Prasat Phnum Khyang	ប្រាសាទភ្នំខ្យង
+commune	070608	Phnum Prasat	ភ្នំប្រាសាទ
+commune	070609	Ang Sophi	អង្គសុរភី
+commune	070612	Preaek Kroes	ព្រែកក្រឹស
+commune	070613	Ruessei Srok Khang Kaeut	ឫស្សីស្រុកខាងកើត
+commune	070614	Ruessei Srok Khang Lech	ឫស្សីស្រុកខាងលិច
+commune	070615	Svay Tong Khang Cheung	ស្វាយទងខាងជើង
+commune	070616	Svay Tong Khang Tboung	ស្វាយទងខាងត្បូង
+commune	070702	Chum Kriel	ជុំគ្រៀល
+commune	070703	Kampong Kraeng	កំពង់ក្រែង
+commune	070704	Kampong Samraong	កំពង់សំរោង
+commune	070705	Kandaol	កណ្ដោល
+commune	070708	Koun Sat	កូនសត្វ
+commune	070709	Makprang	ម៉ាក់ប្រាង្គ
+commune	070712	Prey Khmum	ព្រៃឃ្មុំ
+commune	070713	Prey Thnang	ព្រៃថ្នង
+commune	070715	Stueng Kaev	ស្ទឹងកែវ
+commune	070716	Thmei	ថ្មី
+commune	070717	Trapeang Pring	ត្រពាំងព្រីង
+commune	070718	Trapeang Sangkae	ត្រពាំងសង្កែ
+commune	070719	Trapeang Thum	ត្រពាំងធំ
+commune	070801	Kampong Kandal	កំពង់កណ្ដាល
+commune	070802	Krang Ampil	ក្រាំងអំពិល
+commune	070803	Kampong Bay	កំពង់បាយ
+commune	070804	Andoung Khmer	អណ្ដូងខ្មែរ
+commune	070805	Traeuy Kaoh	ត្រើយកោះ
+commune	070901	Boeng Tuk	បឹងទូក
+commune	070902	Kaoh Touch	កោះតូច
+commune	070903	Preaek Tnaot	ព្រែកត្នោត
+commune	080101	Ampov Prey	អំពៅព្រៃ
+commune	080102	Anlung Romiet	អន្លង់រមៀត
+commune	080103	Barku	បារគូ
+commune	080104	Boeng Khyang	បឹងខ្យាង
+commune	080105	Cheung Kaeub	ជើងកើប
+commune	080106	Daeum Rues	ដើមឫស
+commune	080107	Kandaok	កណ្ដោក
+commune	080108	Thmei	ថ្មី
+commune	080109	Kouk Trab	គោកត្រប់
+commune	080113	Preah Put	ព្រះពុទ្ធ
+commune	080115	Preaek Roka	ព្រែករកា
+commune	080116	Preaek Slaeng	ព្រែកស្លែង
+commune	080117	Roka	រកា
+commune	080118	Roleang Kaen	រលាំងកែន
+commune	080122	Siem Reab	សៀមរាប
+commune	080125	Tbaeng	ត្បែង
+commune	080127	Trapeang Veaeng	ត្រពាំងវែង
+commune	080128	Trea	ទ្រា
+commune	080201	Banteay Daek	បន្ទាយដែក
+commune	080202	Chheu Teal	ឈើទាល
+commune	080203	Dei Ed	ដីឥដ្ឋ
+commune	080204	Kampong Svay	កំពង់ស្វាយ
+commune	080206	Kokir	គគីរ
+commune	080207	Kokir Thum	គគីរធំ
+commune	080208	Phum Thum	ភូមិធំ
+commune	080211	Samraong Thum	សំរោងធំ
+commune	080302	Chey Thum	ជ័យធំ
+commune	080303	Kampong Chamlang	កំពង់ចំលង
+commune	080304	Kaoh Chouram	កោះចូរ៉ាម
+commune	080306	Preah Prasab	ព្រះប្រសប់
+commune	080310	Preaek Ta Meak	ព្រែកតាមាក់
+commune	080311	Puk Ruessei	ពុកឫស្សី
+commune	080312	Roka Chonlueng	រកាជន្លឹង
+commune	080313	Sanlung	សន្លុង
+commune	080314	Sithor	ស៊ីធរ
+commune	080316	Svay Romiet	ស្វាយរមៀត
+commune	080317	Ta Aek	តាឯក
+commune	080318	Vihea Suor	វិហារសួគ៌
+commune	080403	Kampong Kong	កំពង់កុង
+commune	080404	Kaoh Thum "Ka "	កោះធំ ‹ក›
+commune	080405	Kaoh Thum " Kha "	កោះធំ ‹ខ›
+commune	080407	Leuk Daek	លើកដែក
+commune	080408	Pou Ban	ពោធិ៍បាន
+commune	080411	Preaek Thmei	ព្រែកថ្មី
+commune	080501	Kampong Phnum	កំពង់ភ្នំ
+commune	080502	K'am Samnar	ក្អមសំណរ
+commune	080503	Khpob Ateav	ខ្ពបអាទាវ
+commune	080504	Peam Reang	ពាមរាំង
+commune	080505	Preaek Dach	ព្រែកដាច់
+commune	080506	Preaek Tunloab	ព្រែកទន្លាប់
+commune	080507	Sandar	សណ្ដារ
+commune	080603	Boeng Krum	បឹងគ្រំ
+commune	080604	Kaoh Kaev	កោះកែវ
+commune	080605	Kaoh Reah	កោះរះ
+commune	080606	Lvea Sar	ល្វាសរ
+commune	080608	Phum Thum	ភូមិធំ
+commune	080610	Preaek Rey	ព្រែករៃ
+commune	080611	Preaek Ruessei	ព្រែកឫស្សី
+commune	080612	Sambuor	សំបួរ
+commune	080613	Sarikakaev	សារិកាកែវ
+commune	080614	Thma Kor	ថ្មគរ
+commune	080615	Tuek Khleang	ទឹកឃ្លាំង
+commune	080703	Preaek Anhchanh	ព្រែកអញ្ចាញ
+commune	080704	Preaek Dambang	ព្រែកដំបង
+commune	080707	Roka Kaong Ti Muoy	រកាកោង ទី ១
+commune	080708	Roka Kaong Ti Pir	រកាកោង ទី ២
+commune	080709	Ruessei Chrouy	ឫស្សីជ្រោយ
+commune	080710	Sambuor Meas	សំបួរមាស
+commune	080711	Svay Ampear	ស្វាយអំពារ
+commune	080801	Baek Chan	បែកចាន
+commune	080803	Chhak Chheu Neang	ឆក់ឈើនាង
+commune	080804	Damnak Ampil	ដំណាក់អំពិល
+commune	080807	Krang Mkak	ក្រាំងម្កាក់
+commune	080808	Lumhach	លំហាច
+commune	080809	Mkak	ម្កាក់
+commune	080811	Peuk	ពើក
+commune	080813	Prey Puoch	ព្រៃពួច
+commune	080814	Samraong Leu	សំរោងលើ
+commune	080816	Tuol Prech	ទួលព្រេជ
+commune	080901	Chhveang	ឈ្វាំង
+commune	080902	Chrey Loas	ជ្រៃលាស់
+commune	080903	Kampong Luong	កំពង់ហ្លួង
+commune	080904	Kampong Os	កំពង់អុស
+commune	080905	Kaoh Chen	កោះចិន
+commune	080906	Phnum Bat	ភ្នំបាត
+commune	080907	Ponhea Lueu	ពញាឮ
+commune	080910	Preaek Ta Teaen	ព្រែកតាទែន
+commune	080911	Phsar Daek	ផ្សារដែក
+commune	080913	Tumnub Thum	ទំនប់ធំ
+commune	080914	Vihea Luong	វិហារហ្លួង
+commune	081001	Khpob	ខ្ពប
+commune	081003	Kaoh Khael	កោះខែល
+commune	081004	Kaoh Khsach Tunlea	កោះខ្សាច់ទន្លា
+commune	081005	Krang Youv	ក្រាំងយ៉ូវ
+commune	081006	Prasat	ប្រាសាទ
+commune	081007	Preaek Ambel	ព្រែកអំបិល
+commune	081008	Preaek Koy	ព្រែកគយ
+commune	081010	S'ang Phnum	ស្អាងភ្នំ
+commune	081012	Svay Prateal	ស្វាយប្រទាល
+commune	081014	Ta Lun	តាលន់
+commune	081015	Traeuy Sla	ត្រើយស្លា
+commune	081016	Tuek Vil	ទឹកវិល
+commune	081101	Ta Kdol	តាក្ដុល
+commune	081102	Preaek Ruessei	ព្រែកឫស្សី
+commune	081103	Daeum Mien	ដើមមៀន
+commune	081104	Ta Khmao	តាខ្មៅ
+commune	081105	Preaek Hour	ព្រែកហូរ
+commune	081106	Kampong Samnanh	កំពង់សំណាញ់
+commune	081107	Svay Rolum	ស្វាយរលំ
+commune	081108	Kaoh Anlung Chen	កោះអន្លង់ចិន
+commune	081109	Settak bou	សិត្បូ
+commune	081110	Roka Khpuos	រកាខ្ពស់
+commune	081201	Chheu Khmau	ឈើខ្មៅ
+commune	081202	Preaek Chrey	ព្រែកជ្រៃ
+commune	081203	Preak Sdei	ព្រែកស្ដី
+commune	081204	Chrouy Ta Kaev	ជ្រោយតាកែវ
+commune	081205	Sampov Pun	សំពៅពូន
+commune	081301	Bak Dav	បាក់ដាវ
+commune	081302	Kaoh Oknha Tei	កោះឧកញ៉ាតី
+commune	081303	Preaek Ampil	ព្រែកអំពិល
+commune	081304	Preaek Luong	ព្រែកលួង
+commune	081305	Preaek Ta Kouv	ព្រែកតាកូវ
+commune	081306	Svay Chrum	ស្វាយជ្រំ
+commune	081307	Akrey Ksat	អរិយក្សត្រ
+commune	081308	Sarikakaev	សារិកាកែវ
+commune	081309	Peam Oknha Ong	ពាមឧកញ៉ាអុង
+commune	081310	Preaek Kmeng	ព្រែកក្មេង
+commune	081311	Barong	បារុង
+commune	090101	Andoung Tuek	អណ្ដូងទឹក
+commune	090102	Kandaol	កណ្ដោល
+commune	090103	Ta Nun	តានូន
+commune	090104	Thma Sa	ថ្មស
+commune	090201	Kaoh Sdach	កោះស្ដេច
+commune	090202	Phnhi Meas	ភ្ញីមាស
+commune	090203	Preaek Khsach	ព្រែកខ្សាច់
+commune	090301	Chrouy Pras	ជ្រោយប្រស់
+commune	090302	Kaoh Kapi	កោះកាពិ
+commune	090303	Ta Tai Kraom	តាតៃក្រោម
+commune	090304	Trapeang Rung	ត្រពាំងរូង
+commune	090401	Smach Mean Chey	ស្មាច់មានជ័យ
+commune	090402	Dang Tung	ដងទង់
+commune	090403	Stueng Veaeng	ស្ទឹងវែង
+commune	090501	Pak Khlang	ប៉ាក់ខ្លង
+commune	090502	Peam Krasaob	ពាមក្រសោប
+commune	090503	Tuol Kokir	ទួលគគីរ
+commune	090601	Boeng Preav	បឹងព្រាវ
+commune	090602	Chi Kha Kraom	ជី ខ ក្រោម
+commune	090603	Chi Kha Leu	ជី ខ លើ
+commune	090604	Chrouy Svay	ជ្រោយស្វាយ
+commune	090605	Dang Peaeng	ដងពែង
+commune	090606	Srae Ambel	ស្រែអំបិល
+commune	090701	Ta Tey Leu	តាទៃលើ
+commune	090702	Pralay	ប្រឡាយ
+commune	090703	Chumnoab	ជំនាប់
+commune	090704	Ruessei Chrum	ឫស្សីជ្រុំ
+commune	090705	Chi Phat	ជីផាត
+commune	090706	Thma Doun Pov	ថ្មដូនពៅ
+commune	100101	Chhloung	ឆ្លូង
+commune	100102	Damrei Phong	ដំរីផុង
+commune	100103	Hanchey	ហាន់ជ័យ
+commune	100104	Kampong Damrei	កំពង់ដំរី
+commune	100105	Kanhchor	កញ្ជរ
+commune	100106	Khsach Andaet	ខ្សាច់អណ្ដែត
+commune	100107	Pungro	ពង្រ
+commune	100108	Preaek Saman	ព្រែកសាម៉ាន់
+commune	100207	Kaoh Trung	កោះទ្រង់
+commune	100208	Krakor	ក្រគរ
+commune	100209	Kracheh	ក្រចេះ
+commune	100210	Ou Ruessei	អូរឫស្សី
+commune	100211	Roka Kandal	រកាកណ្ដាល
+commune	100301	Chambak	ចំបក់
+commune	100302	Chrouy Banteay	ជ្រោយបន្ទាយ
+commune	100303	Kampong Kor	កំពង់គរ
+commune	100304	Kaoh Ta Suy	កោះតាស៊ុយ
+commune	100305	Preaek Prasab	ព្រែកប្រសព្វ
+commune	100306	Ruessei Kaev	ឫស្សីកែវ
+commune	100307	Saob	សោប
+commune	100308	Ta Mau	តាម៉ៅ
+commune	100401	Boeng Char	បឹងចារ
+commune	100402	Kampong Cham	កំពង់ចាម
+commune	100404	Kaoh Khnhaer	កោះខ្ញែរ
+commune	100407	Sambour	សំបូរ
+commune	100408	Sandan	សណ្ដាន់
+commune	100409	Srae Chis	ស្រែជិះ
+commune	100410	Voadtheaknak	វឌ្ឍនៈ
+commune	100501	Khsuem	ឃ្សឹម
+commune	100502	Pir Thnu	ពីរធ្នូ
+commune	100503	Snuol	ស្នួល
+commune	100504	Srae Char	ស្រែចារ
+commune	100505	Svay Chreah	ស្វាយជ្រះ
+commune	100506	Kranhung Saen Chey	គ្រញូងសែនជ័យ
+commune	100601	Bos Leav	បុសលាវ
+commune	100602	Changkrang	ចង្ក្រង់
+commune	100603	Dar	ដារ
+commune	100604	Kantuot	កន្ទួត
+commune	100605	Kou Loab	គោលាប់
+commune	100606	Kaoh Chraeng	កោះច្រែង
+commune	100607	Sambok	សំបុក
+commune	100608	Thma Andaeuk	ថ្មអណ្ដើក
+commune	100609	Thma Kreae	ថ្មគ្រែ
+commune	100610	Thmei	ថ្មី
+commune	100701	Kbal Damrei	ក្បាលដំរី
+commune	100702	Ou Krieng	អូរគ្រៀង
+commune	100703	Ou Kandie Saen Chey	អូរកណ្ដៀរសែនជ័យ
+commune	100704	Roluos Mean Chey	រលួសមានជ័យ
+commune	100705	Srae Chis	ស្រែជិះ
+commune	110101	Chong Phlah	ចុងផ្លាស់
+commune	110102	Me Mang	មេម៉ង់
+commune	110103	Srae Chhuk	ស្រែឈូក
+commune	110104	Srae Khtum	ស្រែខ្ទុម
+commune	110105	Srae Preah	ស្រែព្រះ
+commune	110201	Nang Khi Lik	ណងឃីលិក
+commune	110202	A Buon Leu	អ បួនលើ
+commune	110203	Roya	រយ៉
+commune	110204	Sokh San	សុខសាន្ដ
+commune	110205	Srae Huy	ស្រែហ៊ុយ
+commune	110206	Srae Sangkum	ស្រែសង្គម
+commune	110301	Dak Dam	ដាក់ដាំ
+commune	110302	Saen Meaknourum	សែនមនោរម្យ
+commune	110401	Krang Teh	ក្រង់តេះ
+commune	110402	Pu Chrey	ពូជ្រៃ
+commune	110403	Srae Ampum	ស្រែអំពូម
+commune	110404	Bu Sra	ប៊ូស្រា
+commune	110501	Meaknourum	មនោរម្យ
+commune	110502	Sokhak Dom	សុខដុម
+commune	110503	Spean Mean Chey	ស្ពានមានជ័យ
+commune	110504	Rummeaknea	រមនា
+commune	120101	Tonle Basak	ទន្លេបាសាក់
+commune	120109	Tuol Tumpung Ti Pir	ទួលទំពូងទី ២
+commune	120110	Tuol Tumpung Ti Muoy	ទួលទំពូងទី ១
+commune	120111	Boeng Trabaek	បឹងត្របែក
+commune	120112	Phsar Daeum Thkov	ផ្សារដើមថ្កូវ
+commune	120201	Phsar Thmei Ti Muoy	ផ្សារថ្មីទី ១
+commune	120202	Phsar Thmei Ti Pir	ផ្សារថ្មីទី ២
+commune	120203	Phsar Thmei Ti Bei	ផ្សារថ្មីទី ៣
+commune	120204	Boeng Reang	បឹងរាំង
+commune	120205	Phsar Kandal Ti Muoy	ផ្សារកណ្ដាលទី១
+commune	120206	Phsar Kandal Ti Pir	ផ្សារកណ្ដាលទី២
+commune	120207	Chakto Mukh	ចតុមុខ
+commune	120208	Chey Chumneah	ជ័យជំនះ
+commune	120209	Phsar Chas	ផ្សារចាស់
+commune	120210	Srah Chak	ស្រះចក
+commune	120211	Voat Phnum	វត្ដភ្នំ
+commune	120301	Ou Ruessei Ti Muoy	អូរឫស្សីទី ១
+commune	120302	Ou Ruessei Ti Pir	អូរឫស្សីទី ២
+commune	120303	Ou Ruessei Ti Bei	អូរឫស្សីទី ៣
+commune	120304	Ou Ruessei Ti Buon	អូរឫស្សីទី ៤
+commune	120305	Monourom	មនោរម្យ
+commune	120306	Mittapheap	មិត្ដភាព
+commune	120307	Veal Vong	វាលវង់
+commune	120308	Boeng Proluet	បឹងព្រលឹត
+commune	120401	Phsar Depou Ti Muoy	ផ្សារដេប៉ូទី ១
+commune	120402	Phsar Depou TI Pir	ផ្សារដេប៉ូទី ២
+commune	120403	Phsar Depo Ti Bei	ផ្សារដេប៉ូទី ៣
+commune	120404	Tuek L'ak Ti Muoy	ទឹកល្អក់ទី ១
+commune	120405	Tuek L'ak Ti Pir	ទឹកល្អក់ទី ២
+commune	120406	Tuek L'ak Ti Bei	ទឹកល្អក់ទី ៣
+commune	120407	Boeng Kak Ti Muoy	បឹងកក់ទី ១
+commune	120408	Boeng Kak Ti Pir	បឹងកក់ទី ២
+commune	120409	Phsar Daeum Kor	ផ្សារដើមគរ
+commune	120410	Boeng Salang	បឹងសាឡាង
+commune	120501	Dangkao	ដង្កោ
+commune	120507	Pong Tuek	ពងទឹក
+commune	120508	Prey Veaeng	ព្រៃវែង
+commune	120510	Prey Sa	ព្រៃស
+commune	120512	Krang Pungro	ក្រាំងពង្រ
+commune	120514	Sak Sampov	សាក់សំពៅ
+commune	120515	Cheung Aek	ជើងឯក
+commune	120516	Kong Noy	គងនយ
+commune	120517	Preaek Kampues	ព្រែកកំពឹស
+commune	120518	Roluos	រលួស
+commune	120519	Spean Thma	ស្ពានថ្ម
+commune	120520	Tien	ទៀន
+commune	120606	Chak Angrae Leu	ចាក់អង្រែលើ
+commune	120607	Chak Angrae Kraom	ចាក់អង្រែក្រោម
+commune	120608	Stueng Mean Chey Ti Muoy	ស្ទឹងមានជ័យទី១
+commune	120609	Stueng Mean Chey Ti Pir	ស្ទឹងមានជ័យទី២
+commune	120610	Stueng Mean Chey Ti Bei	ស្ទឹងមានជ័យទី៣
+commune	120611	Boeng Tumpun Ti Muoy	បឹងទំពុនទី១
+commune	120612	Boeng Tumpun Ti Pir	បឹងទំពុនទី២
+commune	120703	Svay Pak	ស្វាយប៉ាក
+commune	120704	Kiloumaet Lekh Prammuoy	គីឡូម៉ែត្រលេខ៦
+commune	120706	Ruessei Kaev	ឫស្សីកែវ
+commune	120711	Chrang Chamreh Ti Muoy	ច្រាំងចំរេះទី ១
+commune	120712	Chrang Chamreh Ti Pir	ច្រាំងចំរេះទី ២
+commune	120713	Tuol Sangkae Ti Mouy	ទួលសង្កែទី១
+commune	120714	Tuol Sangkae Ti Pir	ទួលសង្កែទី២
+commune	120801	Phnum Penh Thmei	ភ្នំពេញថ្មី
+commune	120802	Tuek Thla	ទឹកថ្លា
+commune	120803	Khmuonh	ឃ្មួញ
+commune	120807	Krang Thnung	ក្រាំងធ្នង់
+commune	120808	Ou Baek K'am	អូរបែកក្អម
+commune	120809	Kouk Khleang	គោកឃ្លាង
+commune	120911	Samraong Kraom	សំរោងក្រោម
+commune	120912	Trapeang Krasang	ត្រពាំងក្រសាំង
+commune	120914	Kakab Ti Muoy	កាកាបទី១
+commune	120915	Kakab Ti Pir	កាកាបទី២
+commune	120916	Chaom Chau Ti Muoy	ចោមចៅទី១
+commune	120917	Chaom Chau Ti Pir	ចោមចៅទី២
+commune	120918	Chaom Chau Ti Bei	ចោមចៅទី៣
+commune	121001	Kbal Kaoh	ក្បាលកោះ
+commune	121002	Chbar Ampov Ti Muoy	ច្បារអំពៅទី ១
+commune	121003	Chbar Ampov Ti Pir	ច្បារអំពៅទី ២
+commune	121004	Nirouth	និរោធ
+commune	121005	Preaek Pra	ព្រែកប្រា
+commune	121006	Preaek Aeng	ព្រែកឯង
+commune	121007	Preaek Thmei	ព្រែកថ្មី
+commune	121008	Veal Sbouv	វាលស្បូវ
+commune	121101	Kaoh Dach	កោះដាច់
+commune	121102	Chrouy Changvar	ជ្រោយចង្វារ
+commune	121103	Bak Khaeng	បាក់ខែង
+commune	121104	Preaek Lieb	ព្រែកលៀប
+commune	121105	Preaek Ta Sek	ព្រែកតាសេក
+commune	121201	Kouk Roka	គោករកា
+commune	121202	Preaek Pnov	ព្រែកព្នៅ
+commune	121203	Pounhea Pun	ពញាពន់
+commune	121204	Punsang	ពន្សាំង
+commune	121205	Samraong	សំរោង
+commune	121301	Boeng Keng Kang Ti Muoy	បឹងកេងកងទី ១
+commune	121302	Boeng Keng Kang Ti Pir	បឹងកេងកងទី ២
+commune	121303	Boeng Keng Kang Ti Bei	បឹងកេងកងទី ៣
+commune	121304	Oulampik	អូឡាំពិក
+commune	121305	Tumnub Tuek	ទំនប់ទឹក
+commune	121306	Tuol Svay Prey Ti Muoy	ទួលស្វាយព្រៃទី ១
+commune	121307	Tuol Svay Prey Ti Pir	ទួលស្វាយព្រៃទី ២
+commune	121401	Kamboul	កំបូល
+commune	121402	Kantaok	កន្ទោក
+commune	121403	Ovlaok	ឪឡោក
+commune	121404	Snaor	ស្នោរ
+commune	121405	Phleung Chheh Roteh	ភ្លើងឆេះរទេះ
+commune	121406	Boeng Thum	បឹងធំ
+commune	121407	Prateah Lang	ប្រទះឡាង
+commune	130101	S'ang	ស្អាង
+commune	130102	Tasu	តស៊ូ
+commune	130103	Khyang	ខ្យង
+commune	130104	Chrach	ច្រាច់
+commune	130105	Thmea	ធ្មា
+commune	130106	Puttrea	ពុទ្រា
+commune	130201	Chhaeb Muoy	ឆែបមួយ
+commune	130202	Chhaeb Pir	ឆែបពីរ
+commune	130203	Sangkae Muoy	សង្កែមួយ
+commune	130204	Sangkae Pir	សង្កែពីរ
+commune	130205	Mlu Prey Muoy	ម្លូព្រៃមួយ
+commune	130206	Mlu Prey Pir	ម្លូព្រៃពីរ
+commune	130207	Kampong Sralau Muoy	កំពង់ស្រឡៅមួយ
+commune	130208	Kampong Sralau Pir	កំពង់ស្រឡៅពីរ
+commune	130301	Choam Khsan	ជាំក្សាន្ដ
+commune	130302	Toek Kraham	ទឹកក្រហម
+commune	130303	Pring Thum	ព្រីងធំ
+commune	130304	Rumdaoh Srae	រំដោះស្រែ
+commune	130305	Yeang	យាង
+commune	130306	Kantuot	កន្ទួត
+commune	130308	Morokat	មរកត
+commune	130307	Sra Aem	ស្រអែម
+commune	130401	Kuleaen Tboung	គូលែនត្បូង
+commune	130402	Kuleaen Cheung	គូលែនជើង
+commune	130403	Thmei	ថ្មី
+commune	130404	Phnum Penh	ភ្នំពេញ
+commune	130405	Phnum Tbaeng Pir	ភ្នំត្បែងពីរ
+commune	130406	Srayang	ស្រយង់
+commune	130501	Robieb	របៀប
+commune	130502	Reaksmei	រស្មី
+commune	130503	Rohas	រហ័ស
+commune	130504	Rung Roeang	រុងរឿង
+commune	130505	Rik Reay	រីករាយ
+commune	130506	Ruos Roan	រួសរាន់
+commune	130507	Rottaknak	រតនៈ
+commune	130508	Rieb Roy	រៀបរយ
+commune	130509	Reaksa	រក្សា
+commune	130510	Rumdaoh	រំដោះ
+commune	130511	Romtum	រមទម
+commune	130512	Rummeakney	រមណីយ
+commune	130601	Chamraeun	ចំរើន
+commune	130602	Roang	រអាង
+commune	130603	Phnum Tbaeng Muoy	ភ្នំត្បែងមួយ
+commune	130604	Sdau	ស្ដៅ
+commune	130605	Reaknak Se	រណសិរ្ស
+commune	130703	Chhean Mukh	ឈានមុខ
+commune	130704	Pou	ពោធិ៍
+commune	130705	Pramae	ប្រមេរុ
+commune	130706	Preah Khleang	ព្រះឃ្លាំង
+commune	130801	Kampong Pranak	កំពង់ប្រណាក
+commune	130802	Pal Hal	ប៉ាលហាល
+commune	140101	Boeng Preah	បឹងព្រះ
+commune	140102	Cheung Phnum	ជើងភ្នំ
+commune	140103	Chheu Kach	ឈើកាច់
+commune	140104	Reak Chey	រក្សជ័យ
+commune	140105	Roung Damrei	រោងដំរី
+commune	140106	Sdau Kaong	ស្ដៅកោង
+commune	140107	Spueu Ka	ស្ពឺ  ក
+commune	140108	Spueu Kha	ស្ពឺ  ខ
+commune	140109	Theay	ធាយ
+commune	140201	Cheach	ជាច
+commune	140202	Doun Koeng	ដូនកឹង
+commune	140203	Kranhung	ក្រញូង
+commune	140204	Krabau	ក្របៅ
+commune	140205	Seang Khveang	ស៊ាងឃ្វាង
+commune	140206	Smaong Khang Cheung	ស្មោងខាងជើង
+commune	140207	Smaong Khang Tboung	ស្មោងខាងត្បូង
+commune	140208	Trabaek	ត្របែក
+commune	140301	Ansaong	អន្សោង
+commune	140302	Cham	ចាម
+commune	140303	Cheang Daek	ជាងដែក
+commune	140304	Chrey	ជ្រៃ
+commune	140305	Kansaom Ak	កន្សោមអក
+commune	140306	Kou Khchak	គោខ្ចក
+commune	140307	Kampong Trabaek	កំពង់ត្របែក
+commune	140308	Peam Muntear	ពាមមន្ទារ
+commune	140309	Prasat	ប្រាសាទ
+commune	140310	Pratheat	ប្រធាតុ
+commune	140311	Prey Chhor	ព្រៃឈរ
+commune	140312	Prey Poun	ព្រៃពោន
+commune	140313	Thkouv	ថ្កូវ
+commune	140401	Chong Ampil	ចុងអំពិល
+commune	140402	Kanhchriech	កញ្ជ្រៀច
+commune	140403	Kdoeang Reay	ក្ដឿងរាយ
+commune	140404	Kouk Kung Kaeut	គោកគង់កើត
+commune	140405	Kouk Kung Lech	គោកគង់លិច
+commune	140406	Preal	ព្រាល
+commune	140407	Thma Pun	ថ្មពូន
+commune	140408	Tnaot	ត្នោត
+commune	140501	Angkor Sar	អង្គរសរ
+commune	140502	Chres	ច្រេស
+commune	140503	Chi Phoch	ជីផុច
+commune	140504	Prey Khnes	ព្រៃឃ្នេស
+commune	140505	Prey Rumdeng	ព្រៃរំដេង
+commune	140506	Prey Totueng	ព្រៃទទឹង
+commune	140507	Svay Chrum	ស្វាយជ្រុំ
+commune	140508	Trapeang Srae	ត្រពាំងស្រែ
+commune	140601	Angkor Angk	អង្គរអង្គ
+commune	140602	Kampong Prasat	កំពង់ប្រាសាទ
+commune	140603	Kaoh Chek	កោះចេក
+commune	140604	Kaoh Roka	កោះរកា
+commune	140605	Kaoh Sampov	កោះសំពៅ
+commune	140606	Krang Ta Yang	ក្រាំងតាយ៉ង
+commune	140607	Preaek Krabau	ព្រែកក្របៅ
+commune	140608	Preaek Sambuor	ព្រែកសំបួរ
+commune	140609	Ruessei Srok	ឫស្សីស្រុក
+commune	140610	Svay Phluoh	ស្វាយភ្លោះ
+commune	140701	Ba Baong	បាបោង
+commune	140702	Banlich Prasat	បន្លិចប្រាសាទ
+commune	140703	Neak Loeang	អ្នកលឿង
+commune	140704	Peam Mean Chey	ពាមមានជ័យ
+commune	140705	Peam Ro	ពាមរក៍
+commune	140706	Preaek Khsay Ka	ព្រែកខ្សាយ ក
+commune	140707	Preaek Khsay Kha	ព្រែកខ្សាយ ខ
+commune	140708	Prey Kandieng	ព្រៃកណ្ដៀង
+commune	140801	Kampong Popil	កំពង់ពពិល
+commune	140802	Kanhcham	កញ្ចំ
+commune	140803	Kampong Prang	កំពង់ប្រាំង
+commune	140805	Mesar Prachan	មេសរប្រចាន់
+commune	140807	Prey Pnov	ព្រៃព្នៅ
+commune	140808	Prey Sniet	ព្រៃស្នៀត
+commune	140809	Prey Sralet	ព្រៃស្រឡិត
+commune	140810	Reab	រាប
+commune	140811	Roka	រកា
+commune	140901	Angkor Reach	អង្គររាជ្យ
+commune	140902	Banteay Chakrei	បន្ទាយចក្រី
+commune	140903	Boeng Daol	បឹងដោល
+commune	140904	Chey Kampok	ជៃកំពក
+commune	140905	Kampong Soeng	កំពង់សឹង
+commune	140906	Krang Svay	ក្រាំងស្វាយ
+commune	140907	Lvea	ល្វា
+commune	140908	Preah Sdach	ព្រះស្ដេច
+commune	140909	Reathor	រាធរ
+commune	140910	Rumchek	រំចេក
+commune	140911	Sena Reach Otdam	សេនារាជឧត្ដម
+commune	141001	Baray	បារាយណ៍
+commune	141002	Cheung Tuek	ជើងទឹក
+commune	141003	Kampong Leav	កំពង់លាវ
+commune	141004	Ta Kao	តាកោ
+commune	141104	Pou Rieng	ពោធិ៍រៀង
+commune	141105	Preaek Anteah	ព្រែកអន្ទះ
+commune	141106	Preaek Chrey	ព្រែកជ្រៃ
+commune	141107	Prey Kanlaong	ព្រៃកន្លោង
+commune	141109	Kampong Ruessei	កំពង់ឫស្សី
+commune	141110	Preaek Ta Sar	ព្រែកតាសរ
+commune	141201	Ampil Krau	អំពិលក្រៅ
+commune	141202	Chrey Khmum	ជ្រៃឃ្មុំ
+commune	141203	Lve	ល្វេ
+commune	141204	Pnov Ti Muoy	ព្នៅទី ១
+commune	141205	Pnov Ti Pir	ព្នៅទី ២
+commune	141206	Pou Ti	ពោធិ៍ទី
+commune	141207	Preaek Changkran	ព្រែកចង្ក្រាន
+commune	141208	Prey Daeum Thnoeng	ព្រៃដើមថ្នឹង
+commune	141209	Prey Tueng	ព្រៃទឹង
+commune	141210	Rumlech	រំលេច
+commune	141211	Ruessei Sanh	ឫស្សីសាញ់
+commune	141301	Angkor Tret	អង្គរទ្រេត
+commune	141302	Chea Khlang	ជាខ្លាង
+commune	141303	Chrey	ជ្រៃ
+commune	141304	Damrei Puon	ដំរីពួន
+commune	141305	Me Bon	មេបុណ្យ
+commune	141306	Pean Roung	ពានរោង
+commune	141307	Popueus	ពពឺស
+commune	141308	Prey Khla	ព្រៃខ្លា
+commune	141309	Samraong	សំរោង
+commune	141310	Svay Antor	ស្វាយអន្ទរ
+commune	141311	Tuek Thla	ទឹកថ្លា
+commune	150101	Boeng Bat Kandaol	បឹងបត់កណ្ដាល
+commune	150102	Boeng Khnar	បឹងខ្នារ
+commune	150103	Khnar Totueng	ខ្នារទទឹង
+commune	150104	Me Tuek	មេទឹក
+commune	150105	Ou Ta Paong	អូរតាប៉ោង
+commune	150106	Rumlech	រំលេច
+commune	150107	Snam Preah	ស្នាមព្រះ
+commune	150108	Svay Doun Kaev	ស្វាយដូនកែវ
+commune	150110	Trapeang Chong	ត្រពាំងជង
+commune	150201	Anlung Vil	អន្លង់វិល
+commune	150203	Kandieng	កណ្ដៀង
+commune	150204	Kanhchor	កញ្ជរ
+commune	150205	Reang Til	រាំងទិល
+commune	150206	Srae Sdok	ស្រែស្ដុក
+commune	150207	Svay Luong	ស្វាយលួង
+commune	150208	Sya	ស្យា
+commune	150209	Veal	វាល
+commune	150210	Kaoh Chum	កោះជុំ
+commune	150301	Anlung Tnaot	អន្លង់ត្នោត
+commune	150302	Ansa Chambak	អន្សាចំបក់
+commune	150303	Boeng Kantuot	បឹងកន្ទួត
+commune	150304	Chheu Tom	ឈើតុំ
+commune	150305	Kampong Luong	កំពង់លួង
+commune	150306	Kampong Pou	កំពង់ពោធិ៍
+commune	150307	Kbal Trach	ក្បាលត្រាច
+commune	150308	Ou Sandan	អូរសណ្ដាន់
+commune	150309	Sna Ansa	ស្នាអន្សា
+commune	150310	Svay Sa	ស្វាយស
+commune	150311	Tnaot Chum	ត្នោតជុំ
+commune	150401	Bak Chenhchien	បាក់ចិញ្ចៀន
+commune	150402	Leach	លាច
+commune	150404	Prongil	ព្រងិល
+commune	150405	Rokat	រកាត
+commune	150406	Santreae	សន្ទ្រែ
+commune	150407	Samraong	សំរោង
+commune	150501	Chamraeun Phal	ចំរើនផល
+commune	150503	Lolok Sa	លលកស
+commune	150504	Phteah Prey	ផ្ទះព្រៃ
+commune	150505	Prey Nhi	ព្រៃញី
+commune	150506	Roleab	រលាប
+commune	150507	Svay At	ស្វាយអាត់
+commune	150508	Banteay Dei	បន្ទាយដី
+commune	150601	Ou Saom	អូរសោម
+commune	150602	Krapeu Pir	ក្រពើពីរ
+commune	150603	Anlung Reab	អន្លង់រាប
+commune	150604	Pramaoy	ប្រម៉ោយ
+commune	150605	Thma Da	ថ្មដា
+commune	150701	Ta Lou	តាលោ
+commune	150702	Phteah Rung	ផ្ទះរុង
+commune	160101	Malik	ម៉ាលិក
+commune	160103	Nhang	ញ៉ាង
+commune	160104	Ta Lav	តាឡាវ
+commune	160201	Kachanh	កាចាញ
+commune	160202	Labansiek	ឡាបានសៀក
+commune	160203	Yeak Laom	យក្ខឡោម
+commune	160204	Boeng Kansaeng	បឹងកន្សែង
+commune	160301	Kak	កក់
+commune	160302	Keh Chong	កិះចុង
+commune	160303	La Minh	ឡាមីញ
+commune	160304	Lung Khung	លុងឃុង
+commune	160305	Seung	ស៊ើង
+commune	160306	Ting Chak	ទីងចាក់
+commune	160401	Serei Mangkul	សិរីមង្គល
+commune	160402	Srae Angkrong	ស្រែអង្គ្រង
+commune	160403	Ta Ang	តាអង
+commune	160404	Teun	តឺន
+commune	160405	Trapeang Chres	ត្រពាំងច្រេស
+commune	160406	Trapeang Kraham	ត្រពាំងក្រហម
+commune	160501	Chey Otdam	ជ័យឧត្ដម
+commune	160502	Ka Laeng	កាឡែង
+commune	160503	Lbang Muoy	ល្បាំង១
+commune	160504	Lbang Pir	ល្បាំង២
+commune	160505	Ba Tang	បាតាង
+commune	160506	Seda	សេដា
+commune	160601	Cha Ung	ចាអ៊ុង
+commune	160602	Pouy	ប៉ូយ
+commune	160603	Aekakpheap	ឯកភាព
+commune	160604	Kalai	កាឡៃ
+commune	160605	Ou Chum	អូរជុំ
+commune	160606	Sammeakki	សាមគ្គី
+commune	160607	L'ak	ល្អក់
+commune	160701	Bar Kham	បរខាំ
+commune	160702	Lum Choar	លំជ័រ
+commune	160703	Pak Nhai	ប៉ក់ញ៉ៃ
+commune	160704	Pa Te	ប៉ាតេ
+commune	160705	Sesan	សេសាន
+commune	160706	Saom Thum	សោមធំ
+commune	160707	Ya Tung	យ៉ាទុង
+commune	160801	Ta Veaeng Leu	តាវែងលើ
+commune	160802	Ta Veaeng Kraom	តាវែងក្រោម
+commune	160901	Pong	ប៉ុង
+commune	160903	Hat Pak	ហាត់ប៉ក់
+commune	160904	Ka Choun	កាចូន
+commune	160905	Kaoh Pang	កោះប៉ង់
+commune	160906	Kaoh Peak	កោះពាក្យ
+commune	160907	Kok Lak	កុកឡាក់
+commune	160908	Pa Kalan	ប៉ាកាឡាន់
+commune	160909	Phnum Kok	ភ្នំកុក
+commune	160910	Veun Sai	វើនសៃ
+commune	170101	Char Chhuk	ចារឈូក
+commune	170102	Doun Paeng	ដូនពេង
+commune	170103	Kouk Doung	គោកដូង
+commune	170104	Koul	គោល
+commune	170105	Nokor Pheas	នគរភាស
+commune	170106	Srae Khvav	ស្រែខ្វាវ
+commune	170107	Ta Saom	តាសោម
+commune	170201	Chub Ta Trav	ជប់តាត្រាវ
+commune	170202	Leang Dai	លាងដៃ
+commune	170203	Peak Snaeng	ពាក់ស្នែង
+commune	170204	Svay Chek	ស្វាយចេក
+commune	170301	Khnar Sanday	ខ្នារសណ្ដាយ
+commune	170302	Khun Ream	ឃុនរាម
+commune	170303	Preah Dak	ព្រះដាក់
+commune	170304	Rumchek	រំចេក
+commune	170306	Tbaeng	ត្បែង
+commune	170401	Anlung Samnar	អន្លង់សំណរ
+commune	170402	Chi Kraeng	ជីក្រែង
+commune	170403	Kampong Kdei	កំពង់ក្ដី
+commune	170404	Khvav	ខ្វាវ
+commune	170405	Kouk Thlok Kraom	គោកធ្លកក្រោម
+commune	170406	Kouk Thlok Leu	គោកធ្លកលើ
+commune	170407	Lveaeng Ruessei	ល្វែងឫស្សី
+commune	170408	Pungro Kraom	ពង្រក្រោម
+commune	170409	Pongro Leu	ពង្រលើ
+commune	170410	Ruessei Lok	ឫស្សីលក
+commune	170411	Sangvaeuy	សង្វើយ
+commune	170412	Spean Tnaot	ស្ពានត្នោត
+commune	170601	Chanleas Dai	ចន្លាសដៃ
+commune	170602	Kampong Thkouv	កំពង់ថ្កូវ
+commune	170603	Kralanh	ក្រឡាញ់
+commune	170604	Krouch Kor	ក្រូចគរ
+commune	170605	Roung Kou	រោងគោ
+commune	170606	Sambuor	សំបួរ
+commune	170607	Saen Sokh	សែនសុខ
+commune	170608	Snuol	ស្នួល
+commune	170609	Sranal	ស្រណាល
+commune	170610	Ta An	តាអាន
+commune	170701	Sasar Sdam	សសរស្ដម្ភ
+commune	170702	Doun Kaev	ដូនកែវ
+commune	170703	Kdei Run	ក្ដីរុន
+commune	170704	Kaev Poar	កែវពណ៌
+commune	170705	Khnat	ខ្នាត
+commune	170707	Lvea	ល្វា
+commune	170708	Mukh Paen	មុខប៉ែន
+commune	170709	Pou Treay	ពោធិ៍ទ្រាយ
+commune	170710	Puok	ពួក
+commune	170711	Prey Chruk	ព្រៃជ្រូក
+commune	170712	Reul	រើល
+commune	170713	Samraong Yea	សំរោងយា
+commune	170715	Trei Nhoar	ត្រីញ័រ
+commune	170716	Yeang	យាង
+commune	170902	Bakong	បាគង
+commune	170904	Kampong Phluk	កំពង់ភ្លុក
+commune	170905	Kantreang	កន្ទ្រាំង
+commune	170906	Kandaek	កណ្ដែក
+commune	170907	Mean Chey	មានជ័យ
+commune	170908	Roluos	រលួស
+commune	170909	Trapeang Thum	ត្រពាំងធំ
+commune	170910	Ampil	អំពិល
+commune	171001	Sla Kram	ស្លក្រាម
+commune	171002	Svay Dankum	ស្វាយដង្គំ
+commune	171003	Kouk Chak	គោកចក
+commune	171004	Sala Kamraeuk	សាលាកំរើក
+commune	171005	Nokor Thum	នគរធំ
+commune	171006	Chreav	ជ្រាវ
+commune	171007	Chong Khnies	ចុងឃ្នៀស
+commune	171008	Sngkat Sambuor	សំបួរ
+commune	171009	Siem Reab	សៀមរាប
+commune	171010	Srangae	ស្រង៉ែ
+commune	171012	Krabei Riel	ក្របីរៀល
+commune	171013	Tuek Vil	ទឹកវិល
+commune	171101	Chan Sa	ចាន់ស
+commune	171102	Dam Daek	ដំដែក
+commune	171103	Dan Run	ដានរុន
+commune	171104	Kampong Khleang	កំពង់ឃ្លាំង
+commune	171105	Kien Sangkae	កៀនសង្កែ
+commune	171106	Khchas	ខ្ចាស់
+commune	171107	Khnar Pou	ខ្នារពោធិ៍
+commune	171108	Popel	ពពេល
+commune	171109	Samraong	សំរោង
+commune	171110	Ta Yaek	តាយ៉ែក
+commune	171201	Chrouy Neang Nguon	ជ្រោយនាងងួន
+commune	171202	Klang Hay	ក្លាំងហាយ
+commune	171203	Tram Sasar	ត្រាំសសរ
+commune	171204	Moung	មោង
+commune	171205	Prei	ប្រីយ៍
+commune	171206	Slaeng Spean	ស្លែងស្ពាន
+commune	171301	Boeng Mealea	បឹងមាលា
+commune	171302	Kantuot	កន្ទួត
+commune	171303	Khnang Phnum	ខ្នងភ្នំ
+commune	171304	Svay Leu	ស្វាយលើ
+commune	171305	Ta Siem	តាសៀម
+commune	171401	Prasat	ប្រាសាទ
+commune	171402	Lvea Krang	ល្វាក្រាំង
+commune	171403	Srae Nouy	ស្រែណូយ
+commune	171404	Svay Sa	ស្វាយ ស
+commune	171405	Varin	វ៉ារិន
+commune	171501	Run Ta Aek	រុនតាឯក
+commune	171502	Ballang	បល្ល័ង្ក
+commune	180101	Lekh Muoy	លេខ១
+commune	180102	Lekh Pir	លេខ២
+commune	180103	Lekh Bei	លេខ៣
+commune	180104	Lekh Buon	លេខ៤
+commune	180201	Andoung Thma	អណ្ដូងថ្ម
+commune	180204	Cheung Kou	ជើងគោ
+commune	180207	Prey Nob	ព្រៃនប់
+commune	180209	Sameakki	សាមគ្គី
+commune	180210	Samrong	សំរុង
+commune	180211	Tuek Lak	ទឹកល្អក់
+commune	180212	Tuek Thla	ទឹកថ្លា
+commune	180213	Tuol Totueng	ទួលទទឹង
+commune	180214	Veal Renh	វាលរេញ
+commune	180215	Ta Ney	តានៃ
+commune	180301	Kampenh	កំពេញ
+commune	180302	Ou Treh	អូរត្រេះ
+commune	180303	Tumnob Rolok	ទំនប់រលក
+commune	180304	Kaev Phos	កែវផុស
+commune	180401	Chamkar Luong	ចំការហ្លួង
+commune	180402	Kampong Seila	កំពង់សីលា
+commune	180403	Ou Bak Roteh	អូរបាក់រទេះ
+commune	180404	Stueng Chhay	ស្ទឹងឆាយ
+commune	180501	Kaoh Rung	កោះរ៉ុង
+commune	180502	Koah Rung Sonlem	កោះរ៉ុងសន្លឹម
+commune	180601	Boeng Ta Prum	បឹងតាព្រហ្ម
+commune	180602	Bet Trang	បិតត្រាង
+commune	180603	Ou Chrov	អូរជ្រៅ
+commune	180604	Ou Oknha Heng	អូរឧកញ៉ាហេង
+commune	180605	Ream	រាម
+commune	190101	Kamphun	កំភុន
+commune	190102	Kbal Romeas	ក្បាលរមាស
+commune	190103	Phluk	ភ្លុក
+commune	190104	Samkhuoy	សាមឃួយ
+commune	190105	Sdau	ស្ដៅ
+commune	190106	Srae Kor	ស្រែគរ
+commune	190107	Ta Lat	តាឡាត
+commune	190201	Kaoh Preah	កោះព្រះ
+commune	190202	Kaoh Sampeay	កោះសំពាយ
+commune	190203	Kaoh Sralay	កោះស្រឡាយ
+commune	190204	Ou Mreah	អូរម្រះ
+commune	190205	Ou Ruessei Kandal	អូរឫស្សីកណ្ដាល
+commune	190206	Siem Bouk	សៀមបូក
+commune	190207	Srae Krasang	ស្រែក្រសាំង
+commune	190301	Preaek Meas	ព្រែកមាស
+commune	190302	Sekong	សេកុង
+commune	190303	Santepheap	សន្ដិភាព
+commune	190304	Srae Sambour	ស្រែសំបូរ
+commune	190305	Tma Kaev	ថ្មកែវ
+commune	190401	Stueng Traeng	ស្ទឹងត្រែង
+commune	190402	Srah Ruessei	ស្រះឫស្សី
+commune	190403	Preah Bat	ព្រះបាទ
+commune	190404	Sameakki	សាមគ្គី
+commune	190501	Anlung Phe	អន្លង់ភេ
+commune	190502	Chamkar Leu	ចំការលើ
+commune	190503	Kang Cham	កាំងចាម
+commune	190505	Anlung Chrey	អន្លង់ជ្រៃ
+commune	190506	Ou Rai	អូររ៉ៃ
+commune	190509	Sam Ang	សំអាង
+commune	190510	Srae Ruessei	ស្រែឫស្សី
+commune	190511	Thala Barivat	ថាឡាបរិវ៉ាត់
+commune	190601	Ou Svay	អូរស្វាយ
+commune	190602	Kaoh Snaeng	កោះស្នែង
+commune	190603	Preah Rumkel	ព្រះរំកិល
+commune	200103	Chantrea	ចន្ទ្រា
+commune	200104	Chres	ច្រេស
+commune	200105	Me Sar Thngak	មេ សរថ្ងក
+commune	200108	Prey Kokir	ព្រៃគគីរ
+commune	200109	Samraong	សំរោង
+commune	200110	Tuol Sdei	ទួលស្ដី
+commune	200201	Banteay Krang	បន្ទាយក្រាំង
+commune	200202	Nhor	ញរ
+commune	200203	Khsaet	ខ្សែត្រ
+commune	200204	Preah Punlea	ព្រះពន្លា
+commune	200205	Prey Thum	ព្រៃធំ
+commune	200206	Reach Monti	រាជមន្ទីរ
+commune	200207	Samlei	សំឡី
+commune	200208	Samyaong	សំយ៉ោង
+commune	200209	Svay Ta Yean	ស្វាយតាយាន
+commune	200211	Thmei	ថ្មី
+commune	200212	Tnaot	ត្នោត
+commune	200301	Bos Mon	បុសមន
+commune	200302	Thmea	ធ្មា
+commune	200303	Kampong Chak	កំពង់ចក
+commune	200304	Chrung Popel	ជ្រុងពពេល
+commune	200305	Kampong Ampil	កំពង់អំពិល
+commune	200306	Meun Chey	ម៉ឺនជ័យ
+commune	200307	Pong Tuek	ពងទឹក
+commune	200308	Sangkae	សង្កែ
+commune	200309	Svay Chek	ស្វាយចេក
+commune	200310	Thna Thnung	ថ្នាធ្នង់
+commune	200401	Ampil	អំពិល
+commune	200402	Andoung Pou	អណ្ដូងពោធិ៍
+commune	200403	Andoung Trabaek	អណ្ដូងត្របែក
+commune	200404	Ang Prasrae	អង្គប្រស្រែ
+commune	200405	Chantrei	ចន្ដ្រី
+commune	200406	Chrey Thum	ជ្រៃធំ
+commune	200407	Doung	ដូង
+commune	200408	Kampong Trach	កំពង់ត្រាច
+commune	200409	Kokir	គគីរ
+commune	200410	Krasang	ក្រសាំង
+commune	200411	Mukh Da	មុខដា
+commune	200412	Mream	ម្រាម
+commune	200413	Sambuor	សំបួរ
+commune	200414	Sambat Mean Chey	សម្បត្ដិមានជ័យ
+commune	200415	Trapeang Sdau	ត្រពាំងស្ដៅ
+commune	200416	Tras	ត្រស់
+commune	200501	Ang Ta Sou	អង្គតាសូ
+commune	200502	Basak	បាសាក់
+commune	200503	Chambak	ចំបក់
+commune	200504	Kampong Chamlang	កំពង់ចំឡង
+commune	200505	Ta Suos	តាសួស
+commune	200507	Chheu Teal	ឈើទាល
+commune	200508	Doun Sa	ដូនស
+commune	200509	Kouk Pring	គោកព្រីង
+commune	200510	Kraol Kou	ក្រោលគោ
+commune	200511	Kruos	គ្រួស
+commune	200512	Pou Reach	ពោធិរាជ
+commune	200513	Svay Ang	ស្វាយអង្គ
+commune	200514	Svay Chrum	ស្វាយជ្រំ
+commune	200515	Svay Thum	ស្វាយធំ
+commune	200516	Svay Yea	ស្វាយយា
+commune	200517	Thlok	ធ្លក
+commune	200601	Svay Rieng	ស្វាយរៀង
+commune	200602	Prey Chhlak	ព្រៃឆ្លាក់
+commune	200603	Koy Trabaek	គយត្របែក
+commune	200604	Pou Ta Hao	ពោធិ៍តាហោ
+commune	200605	Chek	ចេក
+commune	200606	Svay Toea	ស្វាយតឿ
+commune	200607	Sangkhoar	សង្ឃរ័
+commune	200702	Koki Saom	គគីសោម
+commune	200703	Kandieng Reay	កណ្ដៀងរាយ
+commune	200704	Meaknourum	មនោរម្យ
+commune	200705	Popeaet	ពពែត
+commune	200706	Prey Ta Ei	ព្រៃតាអី
+commune	200707	Prasout	ប្រសូត្រ
+commune	200708	Romeang Thkaol	រមាំងថ្កោល
+commune	200709	Sambuor	សំបួរ
+commune	200711	Svay Rumpear	ស្វាយរំពារ
+commune	200801	Bati	បាទី
+commune	200802	Bavet	បាវិត
+commune	200803	Chrak Mtes	ច្រកម្ទេស
+commune	200804	Prasat	ប្រាសាទ
+commune	200805	Prey Angkunh	ព្រៃអង្គុញ
+commune	210101	Angkor Borei	អង្គរបូរី
+commune	210102	Ba Srae	បាស្រែ
+commune	210103	Kouk Thlok	គោកធ្លក
+commune	210104	Punley	ពន្លៃ
+commune	210105	Preaek Phtoul	ព្រែកផ្ទោល
+commune	210106	Prey Phkoam	ព្រៃផ្គាំ
+commune	210201	Chambak	ចំបក់
+commune	210202	Champei	ចំប៉ី
+commune	210203	Doung	ដូង
+commune	210204	Kandoeng	កណ្ដឹង
+commune	210205	Komar Reachea	កុមាររាជា
+commune	210206	Krang Leav	ក្រាំងលាវ
+commune	210207	Krang Thnung	ក្រាំងធ្នង់
+commune	210208	Lumpung	លំពង់
+commune	210209	Pea Ream	ពារាម
+commune	210210	Put Sar	ពត់សរ
+commune	210211	Souphi	សូរភី
+commune	210212	Tang Doung	តាំងដូង
+commune	210213	Tnaot	ត្នោត
+commune	210214	Trapeang Krasang	ត្រពាំងក្រសាំង
+commune	210215	Trapeang Sab	ត្រពាំងសាប
+commune	210301	Borei Chulsar	បូរីជលសារ
+commune	210302	Chey Chouk	ជ័យជោគ
+commune	210303	Doung Khpous	ដូងខ្ពស់
+commune	210304	Kampong Krasang	កំពង់ក្រសាំង
+commune	210305	Kouk Pou	គោកពោធិ៍
+commune	210401	Ang Prasat	អង្គប្រាសាទ
+commune	210402	Preah Bat Choan Chum	ព្រះបាទជាន់ជុំ
+commune	210403	Kamnab	កំណប់
+commune	210404	Kampeaeng	កំពែង
+commune	210405	Kiri Chong Kaoh	គីរីចុងកោះ
+commune	210406	Kouk Prech	គោកព្រេច
+commune	210407	Phnum Den	ភ្នំដិន
+commune	210408	Prey Ampok	ព្រៃអំពក
+commune	210409	Prey Rumdeng	ព្រៃរំដេង
+commune	210410	Ream Andaeuk	រាមអណ្ដើក
+commune	210411	Saom	សោម
+commune	210412	Ta Ou	តាអូរ
+commune	210501	Krapum Chhuk	ក្រពុំឈូក
+commune	210502	Pech Sar	ពេជសារ
+commune	210503	Prey Khla	ព្រៃខ្លា
+commune	210504	Prey Yuthka	ព្រៃយុថ្កា
+commune	210505	Romenh	រមេញ
+commune	210506	Thlea Prachum	ធ្លាប្រជុំ
+commune	210601	Angkanh	អង្កាញ់
+commune	210602	Ban Kam	បានកាម
+commune	210603	Champa	ចំប៉ា
+commune	210604	Char	ចារ
+commune	210605	Kampeaeng	កំពែង
+commune	210606	Kampong Reab	កំពង់រាប
+commune	210607	Kdanh	ក្ដាញ់
+commune	210608	Pou Rumchak	ពោធិ៍រំចាក
+commune	210609	Prey Kabbas	ព្រៃកប្បាស
+commune	210610	Prey Lvea	ព្រៃល្វា
+commune	210611	Prey Phdau	ព្រៃផ្ដៅ
+commune	210612	Snao	ស្នោ
+commune	210613	Tang Yab	តាំងយ៉ាប
+commune	210701	Boeng Tranh Khang Cheung	បឹងត្រាញ់ខាងជើង
+commune	210702	Boeng Tranh Khang Tboung	បឹងត្រាញ់ខាងត្បូង
+commune	210703	Cheung Kuon	ជើងគួន
+commune	210704	Chumreah Pen	ជំរះពេន
+commune	210705	Khvav	ខ្វាវ
+commune	210706	Lumchang	លំចង់
+commune	210707	Rovieng	រវៀង
+commune	210708	Samraong	សំរោង
+commune	210709	Soeng	សឹង្ហ
+commune	210710	Sla	ស្លា
+commune	210711	Trea	ទ្រា
+commune	210801	Baray	បារាយណ៍
+commune	210802	Roka Knong	រកាក្នុង
+commune	210803	Roka Krau	រកាក្រៅ
+commune	210901	Ang Ta Saom	អង្គតាសោម
+commune	210902	Cheang Tong	ជាងទង
+commune	210903	Kus	គុស
+commune	210904	Leay Bour	លាយបូរ
+commune	210905	Nhaeng Nhang	ញ៉ែងញ៉ង
+commune	210906	Ou Saray	អូរសារាយ
+commune	210907	Trapeang Kranhung	ត្រពាំងក្រញូង
+commune	210908	Otdam Soriya	ឧត្ដមសុរិយា
+commune	210909	Popel	ពពេល
+commune	210910	Samraong	សំរោង
+commune	210911	Srae Ronoung	ស្រែរនោង
+commune	210912	Ta Phem	តាភេម
+commune	210913	Tram Kak	ត្រាំកក់
+commune	210914	Trapeang Thum Khang Cheung	ត្រពាំងធំខាងជើង
+commune	210915	Trapeang Thum Khang Tboung	ត្រពាំងធំខាងត្បូង
+commune	211001	Angkanh	អង្កាញ់
+commune	211002	Angk Khnor	អង្គខ្នុរ
+commune	211003	Chi Khma	ជីខ្មា
+commune	211004	Khvav	ខ្វាវ
+commune	211005	Prambei Mum	ប្រាំបីមុំ
+commune	211006	Ang Kaev	អង្គកែវ
+commune	211007	Prey Sloek	ព្រៃស្លឹក
+commune	211008	Roneam	រនាម
+commune	211009	Sambuor	សំបួរ
+commune	211010	Sanlung	សន្លុង
+commune	211011	Smaong	ស្មោង
+commune	211012	Srangae	ស្រង៉ែ
+commune	211013	Thlok	ធ្លក
+commune	211014	Tralach	ត្រឡាច
+commune	220101	Anlung Veaeng	អន្លង់វែង
+commune	220103	Trapeang Tav	ត្រពាំងតាវ
+commune	220104	Trapeang Prei	ត្រពាំងប្រីយ៍
+commune	220105	Thlat	ថ្លាត
+commune	220106	Lumtong	លំទង
+commune	220201	Ampil	អំពិល
+commune	220202	Beng	បេង
+commune	220203	Kouk Khpuos	គោកខ្ពស់
+commune	220204	Kouk Mon	គោកមន
+commune	220301	Cheung Tien	ជើងទៀន
+commune	220302	Chong Kal	ចុងកាល់
+commune	220303	Krasang	ក្រសាំង
+commune	220304	Pongro	ពង្រ
+commune	220401	Bansay Reak	បន្សាយរាក់
+commune	220402	Bos Sbouv	បុស្បូវ
+commune	220403	Koun Kriel	កូនក្រៀល
+commune	220404	Samraong	សំរោង
+commune	220405	Ou Smach	អូរស្មាច់
+commune	220501	Bak Anlung	បាក់អន្លូង
+commune	220502	Ph'av	ផ្អាវ
+commune	220503	Ou Svay	អូរស្វាយ
+commune	220504	Preah Pralay	ព្រះប្រឡាយ
+commune	220505	Tumnub Dach	ទំនប់ដាច់
+commune	220506	Trapeang Prasat	ត្រពាំងប្រាសាទ
+commune	230101	Angkaol	អង្កោល
+commune	230103	Pong Tuek	ពងទឹក
+commune	230201	Kaeb	កែប
+commune	230202	Prey Thum	ព្រៃធំ
+commune	230203	Ou Krasar	អូរក្រសារ
+commune	240101	Pailin	ប៉ៃលិន
+commune	240102	Ou Ta Vau	អូរតាវ៉ៅ
+commune	240103	Tuol Lvea	ទួលល្វា
+commune	240104	Ba Yakha	បរយ៉ាខា
+commune	240201	Sala Krau	សាលាក្រៅ
+commune	240202	Stueng Trang	ស្ទឹងត្រង់
+commune	240203	Stueng Kach	ស្ទឹងកាច់
+commune	240204	Ou Andoung	អូរអណ្ដូង
+commune	250101	Chong Cheach	ចុងជាច
+commune	250102	Dambae	តំបែរ
+commune	250103	Kouk Srok	គោកស្រុក
+commune	250104	Neang Teut	នាងទើត
+commune	250105	Seda	សេដា
+commune	250106	Tuek Chrov	ទឹកជ្រៅ
+commune	250107	Trapeang Pring	ត្រពាំងព្រីង
+commune	250201	Chhuk	ឈូក
+commune	250202	Chumnik	ជំនីក
+commune	250203	Kampong Treas	កំពង់ទ្រាស
+commune	250204	Kaoh Pir	កោះពីរ
+commune	250205	Krouch Chhmar	ក្រូចឆ្មារ
+commune	250206	Peus Muoy	ប៉ឺស១
+commune	250207	Peus Pir	ប៉ឺស២
+commune	250208	Preaek A chi	ព្រែកអាជី
+commune	250209	Roka Khnor	រការខ្នុរ
+commune	250210	Svay Khleang	ស្វាយឃ្លាំង
+commune	250211	Trea	ទ្រា
+commune	250212	Tuol Snuol	ទួលស្នួល
+commune	250301	Chan Mul	ចាន់មូល
+commune	250302	Choam	ជាំ
+commune	250303	Choam Kravien	ជាំក្រវៀន
+commune	250304	Choam Ta Mau	ជាំតាម៉ៅ
+commune	250305	Dar	ដារ
+commune	250306	Kampoan	កំពាន់
+commune	250307	Memong	មេមង
+commune	250308	Memut	មេមត់
+commune	250309	Rung	រូង
+commune	250310	Rumchek	រំចេក
+commune	250311	Tramung	ត្រមូង
+commune	250312	Tonlung	ទន្លូង
+commune	250313	Triek	ទ្រៀក
+commune	250314	Kokir	គគីរ
+commune	250315	Kokir	គគីរ
+commune	250316	Kokir	គគីរ
+commune	250317	Kokir	គគីរ
+commune	250318	Kokir	គគីរ
+commune	250319	Kokir	គគីរ
+commune	250320	Kokir	គគីរ
+commune	250321	Kokir	គគីរ
+commune	250401	Ampil Ta Pok	អំពិលតាពក
+commune	250402	Chak	ចក
+commune	250403	Damril	ដំរិល
+commune	250404	Kong Chey	គងជ័យ
+commune	250405	Mien	មៀន
+commune	250406	Preah Theat	ព្រះធាតុ
+commune	250407	Tuol Souphi	ទួលសូភី
+commune	250501	Dountei	ដូនតី
+commune	250502	Kak	កក់
+commune	250503	Kandaol Chrum	កណ្ដោលជ្រុំ
+commune	250504	Kaong Kang	កោងកាង
+commune	250505	Kraek	ក្រែក
+commune	250506	Popel	ពពេល
+commune	250507	Trapeang Phlong	ត្រពាំងផ្លុង
+commune	250508	Veal Mlu	វាលម្លូរ
+commune	250601	Suong	សួង
+commune	250602	Vihea Luong	វិហារលួង
+commune	250701	Anhchaeum	អញ្ចើម
+commune	250702	Boeng Pruol	បឹងព្រួល
+commune	250703	Chikor	ជីគរ
+commune	250704	Chirou Ti Muoy	ជីរោទ៍ ទី១
+commune	250705	Chirou Ti Pir	ជីរោទ៍ ទី២
+commune	250706	Chob	ជប់
+commune	250707	Kor	គរ
+commune	250708	Lngieng	ល្ងៀង
+commune	250709	Mong Riev	មង់រៀវ
+commune	250710	Peam Chileang	ពាមជីលាំង
+commune	250711	Roka Po Pram	រកា ព ប្រាំ
+commune	250712	Sralab	ស្រឡប់
+commune	250713	Thma Pech	ថ្មពេជ្រ
+commune	250714	Tonle Bet	ទន្លេបិទ
