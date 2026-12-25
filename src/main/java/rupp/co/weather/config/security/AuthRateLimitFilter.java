@@ -29,7 +29,11 @@ public class AuthRateLimitFilter extends OncePerRequestFilter {
             "/api/v1/auth/register",
             "/api/v1/auth/google",
             "/api/v1/auth/telegram",
-            "/api/v1/auth/telegram/start"
+            "/api/v1/auth/telegram/start",
+            "/api/v1/auth/password/forgot",
+            "/api/v1/auth/password/reset",
+            "/api/v1/auth/email/code",
+            "/api/v1/auth/email/verify"
     );
 
     private final ConcurrentHashMap<String, Deque<Long>> buckets = new ConcurrentHashMap<>();

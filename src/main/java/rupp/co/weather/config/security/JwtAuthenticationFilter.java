@@ -6,6 +6,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -21,6 +22,7 @@ import java.util.List;
 public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private final JwtService jwtService;
+    private final JdbcTemplate jdbc;
 
     @Override
     protected void doFilterInternal(
@@ -32,15 +34,23 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (header != null && header.startsWith("Bearer ")) {
             String token = header.substring(7).trim();
             JwtService.JwtPrincipal principal = jwtService.verifyAndParse(token);
-            if (principal != null && SecurityContextHolder.getContext().getAuthentication() == null) {
+            String role = principal == null ? null : currentRole(principal);
+            if (role != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                 var auth = new UsernamePasswordAuthenticationToken(
-                        principal,
+                        new JwtService.JwtPrincipal(principal.userId(), principal.subject(), role, principal.version()),
                         null,
-                        List.of(new SimpleGrantedAuthority(principal.role()))
+                        List.of(new SimpleGrantedAuthority(role))
                 );
                 SecurityContextHolder.getContext().setAuthentication(auth);
             }
         }
         filterChain.doFilter(request, response);
+    }
+
+    /** Null when the person signed out everywhere, or the account is gone. The role is read now, not from the token. */
+    private String currentRole(JwtService.JwtPrincipal principal) {
+        var roles = jdbc.queryForList("SELECT role FROM users WHERE id = ? AND token_version = ?",
+                String.class, principal.userId(), principal.version());
+        return roles.isEmpty() ? null : roles.getFirst();
     }
 }

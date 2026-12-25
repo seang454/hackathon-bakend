@@ -55,15 +55,16 @@ public class JwtService {
         }
     }
 
-    public record JwtPrincipal(Long userId, String subject, String role) {}
+    public record JwtPrincipal(Long userId, String subject, String role, int version) {}
 
-    public String generateToken(Long userId, String subject, String role) {
+    public String generateToken(Long userId, String subject, String role, int version) {
         long nowSec = Instant.now().getEpochSecond();
         long expSec = nowSec + (expirationMs / 1000L);
         Map<String, Object> payload = Map.of(
                 "uid", userId,
                 "sub", subject,
                 "role", role,
+                "ver", version,
                 "iat", nowSec,
                 "exp", expSec
         );
@@ -95,7 +96,8 @@ public class JwtService {
             return new JwtPrincipal(
                     node.path("uid").asLong(),
                     node.path("sub").asString(),
-                    node.path("role").asString("ROLE_USER")
+                    node.path("role").asString("ROLE_USER"),
+                    node.path("ver").asInt(0)
             );
         } catch (Exception ex) {
             return null;

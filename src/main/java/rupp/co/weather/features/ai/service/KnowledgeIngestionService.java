@@ -49,7 +49,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class KnowledgeIngestionService {
 
-    private static final long MAX_PDF_BYTES = 100L * 1024 * 1024;
+    private static final long MAX_PDF_BYTES = 25L * 1024 * 1024;
     private static final int VECTOR_BATCH_SIZE = 64;
     private static final Set<String> KNOWN_CROPS = Set.of(
             "RICE_WET", "RICE_DRY", "CASSAVA", "VEGETABLES", "CORN", "PEPPER"
@@ -74,7 +74,7 @@ public class KnowledgeIngestionService {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PDF file is required.");
         }
         if (file.getSize() > MAX_PDF_BYTES) {
-            throw new ApiException(HttpStatus.BAD_REQUEST, "PDF exceeds maximum size of 100 MB.");
+            throw new ApiException(HttpStatus.BAD_REQUEST, "PDF exceeds maximum size of 25 MB.");
         }
 
         byte[] bytes;

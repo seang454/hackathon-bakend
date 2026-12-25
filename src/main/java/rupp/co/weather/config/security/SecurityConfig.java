@@ -52,6 +52,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/me",
                                 "/api/v1/auth/google/link",
                                 "/api/v1/auth/favorites/**",
+                                "/api/v1/auth/email/**",
+                                "/api/v1/auth/account/**",
                                 "/api/v1/billing/subscription",
                                 "/api/v1/billing/checkout",
                                 "/api/v1/billing/pending",
@@ -72,6 +74,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/auth/register",
                                 "/api/v1/auth/login", "/api/v1/auth/google", "/api/v1/auth/telegram",
                                 "/api/v1/auth/telegram/start", "/api/v1/auth/telegram/webhook",
+                                "/api/v1/auth/password/forgot", "/api/v1/auth/password/reset",
                                 "/api/v1/ai/ask", "/api/v1/ai/ask-stream").permitAll()
                         .anyRequest().denyAll()
                 )

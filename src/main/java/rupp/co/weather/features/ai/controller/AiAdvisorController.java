@@ -38,12 +38,13 @@ public class AiAdvisorController {
             @RequestParam(value = "code", required = false) String code,
             @RequestParam(value = "crop", required = false) String crop,
             @RequestParam(value = "question", required = false) String question,
+            @RequestParam(value = "history", required = false) String history,
             @RequestParam(value = "image", required = false) MultipartFile image,
             @AuthenticationPrincipal JwtService.JwtPrincipal principal,
             HttpServletRequest httpRequest
     ) {
         Long userId = principal != null ? principal.userId() : null;
-        return aiAdvisorService.ask(code, crop, question, image, userId, httpRequest.getRemoteAddr());
+        return aiAdvisorService.ask(code, crop, question, history, image, userId, httpRequest.getRemoteAddr());
     }
 
     @PostMapping(
@@ -56,12 +57,13 @@ public class AiAdvisorController {
             @RequestParam(value = "code", required = false) String code,
             @RequestParam(value = "crop", required = false) String crop,
             @RequestParam(value = "question", required = false) String question,
+            @RequestParam(value = "history", required = false) String history,
             @RequestParam(value = "image", required = false) MultipartFile image,
             @AuthenticationPrincipal JwtService.JwtPrincipal principal,
             HttpServletRequest httpRequest
     ) {
         Long userId = principal != null ? principal.userId() : null;
-        SseEmitter emitter = aiAdvisorService.streamAsk(code, crop, question, image, userId, httpRequest.getRemoteAddr());
+        SseEmitter emitter = aiAdvisorService.streamAsk(code, crop, question, history, image, userId, httpRequest.getRemoteAddr());
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "event-stream", StandardCharsets.UTF_8))
                 .header("X-Accel-Buffering", "no")

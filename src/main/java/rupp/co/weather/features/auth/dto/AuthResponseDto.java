@@ -7,6 +7,7 @@ public record AuthResponseDto(
         String email,
         String phone,
         String role,
-        String preferredLang
+        String preferredLang,
+        boolean emailVerified
 ) {
 }

@@ -48,6 +48,7 @@ public class AuthService {
     private final FavoriteLocationRepository favoriteRepository;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
+    private final AccountService accountService;
     private final BillingService billingService;
     private final TelegramProperties telegramProperties;
     private final NotificationService notificationService;
@@ -68,6 +69,7 @@ public class AuthService {
         if (email == null && phone == null) {
             throw ApiException.badRequest("Please enter your email or phone number.");
         }
+        PasswordRules.check(req.password(), email);
         if (email != null && userRepository.findByEmailIgnoreCase(email).isPresent()) {
             throw new ApiException(HttpStatus.CONFLICT, "Email already registered");
         }
@@ -83,6 +85,7 @@ public class AuthService {
         try {
             user = userRepository.save(User.builder()
                     .email(email)
+                    .emailVerified(email != null ? false : null)
                     .phone(phone)
                     .fullName(req.fullName().trim())
                     .passwordHash(passwordEncoder.encode(req.password()))
@@ -96,7 +99,7 @@ public class AuthService {
         }
 
         String subject = email != null ? email : phone;
-        String token = jwtService.generateToken(user.getId(), subject, user.getRole());
+        String token = jwtService.generateToken(user.getId(), subject, user.getRole(), user.getTokenVersion());
         return toAuthResponse(user, token);
     }
 
@@ -110,7 +113,7 @@ public class AuthService {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid credentials");
         }
         String subject = user.getEmail() != null ? user.getEmail() : user.getPhone();
-        String token = jwtService.generateToken(user.getId(), subject, user.getRole());
+        String token = jwtService.generateToken(user.getId(), subject, user.getRole(), user.getTokenVersion());
         return toAuthResponse(user, token);
     }
 
@@ -168,8 +171,8 @@ public class AuthService {
         if (isNewUser) {
             try {
                 String welcome = "km".equals(lang)
-                        ? "សូមស្វាគមន៍ " + displayName + "! គណនី Cambodia Weather របស់អ្នកត្រូវបានភ្ជាប់ជាមួយ Telegram ដោយជោគជ័យ ហើយអ្នកនឹងទទួលបានការព្រមានអាកាសធាតុស្វ័យប្រវត្តិ។"
-                        : "Welcome " + displayName + "! Your Cambodia Weather account is connected with Telegram and automatic weather alerts are enabled.";
+                        ? "សូមស្វាគមន៍ " + displayName + "! គណនី Cambodia Weather របស់អ្នកត្រូវបានភ្ជាប់ជាមួយ Telegram ហើយ។"
+                        : "Welcome " + displayName + "! Your Cambodia Weather account is connected with Telegram.";
                 telegramBotClient.sendMessage(chatId, welcome);
             } catch (Exception ignored) {
                 // Welcome message is best-effort
@@ -177,7 +180,7 @@ public class AuthService {
         }
 
         String subject = user.getEmail() != null ? user.getEmail() : ("tg:" + chatId);
-        String token = jwtService.generateToken(user.getId(), subject, user.getRole());
+        String token = jwtService.generateToken(user.getId(), subject, user.getRole(), user.getTokenVersion());
         return toAuthResponse(user, token);
     }
 
@@ -196,16 +199,20 @@ public class AuthService {
             String role = (autoPromoteFirstAdmin && userRepository.count() == 0) ? "ROLE_ADMIN" : "ROLE_USER";
             user = userRepository.save(User.builder()
                     .email(email)
+                    .emailVerified(true)
                     .fullName(name)
                     .passwordHash(passwordEncoder.encode("google-" + UUID.randomUUID()))
                     .role(role)
                     .preferredLang(lang)
                     .createdAt(OffsetDateTime.now())
                     .build());
+        } else {
+            accountService.proveEmailOwner(user);
+            user = userRepository.save(user);
         }
 
         autoSubscribeEmail(user.getId(), email, req.locationCode(), lang);
-        String token = jwtService.generateToken(user.getId(), email, user.getRole());
+        String token = jwtService.generateToken(user.getId(), email, user.getRole(), user.getTokenVersion());
         return toAuthResponse(user, token);
     }
 
@@ -220,11 +227,15 @@ public class AuthService {
 
         if (user.getEmail() == null || user.getEmail().isBlank()) {
             var existing = userRepository.findByEmailIgnoreCase(email);
-            if (existing.isEmpty() || existing.get().getId().equals(userId)) {
-                user.setEmail(email);
-                user = userRepository.save(user);
+            if (existing.isPresent() && !existing.get().getId().equals(userId)) {
+                throw new ApiException(HttpStatus.CONFLICT, "This email address is already linked to another account.");
             }
+            user.setEmail(email);
+        } else if (!user.getEmail().equalsIgnoreCase(email)) {
+            throw new ApiException(HttpStatus.CONFLICT, "This Google account uses a different email address from your account.");
         }
+        user.setEmailVerified(true);
+        user = userRepository.save(user);
         autoSubscribeEmail(user.getId(), email, req.locationCode(), lang);
         return toAuthResponse(user, null);
     }
@@ -310,7 +321,7 @@ public class AuthService {
         }
 
         String subject = user.getEmail() != null ? user.getEmail() : ("tg:" + chatId);
-        String token = jwtService.generateToken(user.getId(), subject, user.getRole());
+        String token = jwtService.generateToken(user.getId(), subject, user.getRole(), user.getTokenVersion());
         return toAuthResponse(user, token);
     }
 
@@ -451,7 +462,8 @@ public class AuthService {
                 u.getEmail(),
                 u.getPhone(),
                 u.getRole(),
-                u.getPreferredLang()
+                u.getPreferredLang(),
+                Boolean.TRUE.equals(u.getEmailVerified())
         );
     }
 }

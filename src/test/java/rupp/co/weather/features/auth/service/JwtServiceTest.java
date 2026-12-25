@@ -16,7 +16,7 @@ class JwtServiceTest {
         ReflectionTestUtils.setField(jwtService, "secret", "test-secret-key-at-least-32-characters-long");
         ReflectionTestUtils.setField(jwtService, "expirationMs", 3600_000L);
 
-        String token = jwtService.generateToken(42L, "farmer@cambodia.kh", "ROLE_ADMIN");
+        String token = jwtService.generateToken(42L, "farmer@cambodia.kh", "ROLE_ADMIN", 0);
         assertNotNull(token);
 
         JwtService.JwtPrincipal principal = jwtService.verifyAndParse(token);

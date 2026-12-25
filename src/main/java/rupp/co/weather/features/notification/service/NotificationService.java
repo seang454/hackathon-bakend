@@ -90,6 +90,10 @@ public class NotificationService {
                     throw new ApiException(HttpStatus.FORBIDDEN,
                             "Please link and verify your email via Google Sign-In before enabling Email alerts.");
                 }
+                if (!Boolean.TRUE.equals(user.getEmailVerified())) {
+                    throw new ApiException(HttpStatus.FORBIDDEN,
+                            "Please confirm your email address first. · សូមបញ្ជាក់អ៊ីមែលរបស់អ្នកជាមុនសិន។");
+                }
                 if (!user.getEmail().equalsIgnoreCase(target)) {
                     throw new ApiException(HttpStatus.CONFLICT,
                             "Only one email address is allowed per account. Please use your linked email.");

@@ -222,16 +222,16 @@ public class AgricultureAdvisoryService {
             String adviceKh;
             if (rainMm < 0.5 && rainProb <= 15.0 && avgHum <= 65.0) {
                 rating = "IDEAL";
-                adviceEn = "Ideal sun-drying day for rice, corn, cassava, or pepper (dry air, low rain risk).";
-                adviceKh = "ថ្ងៃល្អបំផុតសម្រាប់ហាលស្រូវ ពោត ដំឡូងមី ឬម្រេច (ខ្យល់ស្ងួត និងគ្មានភ្លៀង)។";
+                adviceEn = String.format("Good sun-drying day for rice, corn, cassava, or pepper (dry air, %.0f%% chance of rain).", rainProb);
+                adviceKh = String.format("ថ្ងៃល្អសម្រាប់ហាលស្រូវ ពោត ដំឡូងមី ឬម្រេច (ខ្យល់ស្ងួត ឱកាសភ្លៀង %.0f%%)។", rainProb);
             } else if (rainMm < 2.0 && rainProb <= 35.0) {
                 rating = "MODERATE";
                 adviceEn = "Usable for drying, but keep tarps ready in case brief showers develop.";
                 adviceKh = "អាចហាលកសិផលបាន ប៉ុន្តែគួរត្រៀមតង់គ្របការពារភ្លៀងរលឹម។";
             } else {
                 rating = "POOR";
-                adviceEn = "Avoid outdoor crop drying — rain is likely.";
-                adviceKh = "មិនគួរហាលកសិផលក្រៅផ្ទះទេ — ទំនងជាមានភ្លៀង។";
+                adviceEn = String.format("Not a good day to dry crops outdoors: %.0f%% chance of rain, about %.1f mm.", rainProb, rainMm);
+                adviceKh = String.format("មិនគួរហាលកសិផលក្រៅផ្ទះទេ៖ ឱកាសភ្លៀង %.0f%% ប្រហែល %.1f ម.ម។", rainProb, rainMm);
             }
 
             result.add(new DryingWindowDto(
@@ -287,8 +287,8 @@ public class AgricultureAdvisoryService {
             risksKh.add(String.format("ការព្រមានពីកម្តៅខ្លាំង៖ សីតុណ្ហភាព %.1f°C លើសកម្រិតល្អសម្រាប់ %s។", peakTemp, crop.getNameKh()));
         }
         if (currentVpd != null && currentVpd >= 2.0) {
-            risksEn.add(String.format("Very dry midday air (VPD %.2f kPa): crops lose water quickly — water in the cool morning or evening.", currentVpd));
-            risksKh.add(String.format("ខ្យល់ថ្ងៃត្រង់ស្ងួតខ្លាំង (VPD %.2f kPa)៖ ដំណាំឆាប់ខ្វះទឹក — គួរស្រោចទឹកពេលព្រឹក ឬល្ងាច។", currentVpd));
+            risksEn.add(String.format("The air is very dry now (VPD %.2f kPa): crops lose water quickly — water in the cool morning or evening.", currentVpd));
+            risksKh.add(String.format("ឥឡូវនេះខ្យល់ស្ងួតខ្លាំង (VPD %.2f kPa)៖ ដំណាំឆាប់ខ្វះទឹក — គួរស្រោចទឹកពេលព្រឹក ឬល្ងាច។", currentVpd));
         }
     }
 

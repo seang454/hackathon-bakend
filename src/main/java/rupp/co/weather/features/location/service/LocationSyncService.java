@@ -174,9 +174,9 @@ public class LocationSyncService {
                         name_kh = EXCLUDED.name_kh,
                         name_en = EXCLUDED.name_en,
                         weather_api_province = EXCLUDED.weather_api_province,
-                        lat = EXCLUDED.lat,
-                        lng = EXCLUDED.lng,
-                        coord_source = EXCLUDED.coord_source
+                        lat = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN provinces.lat ELSE EXCLUDED.lat END,
+                        lng = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN provinces.lng ELSE EXCLUDED.lng END,
+                        coord_source = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN provinces.coord_source ELSE EXCLUDED.coord_source END
                     """, provinces, 500, (ps, p) -> {
                 ps.setString(1, p.getCode());
                 ps.setString(2, p.getNameKh());
@@ -194,9 +194,9 @@ public class LocationSyncService {
                         province_code = EXCLUDED.province_code,
                         name_kh = EXCLUDED.name_kh,
                         name_en = EXCLUDED.name_en,
-                        lat = EXCLUDED.lat,
-                        lng = EXCLUDED.lng,
-                        coord_source = EXCLUDED.coord_source
+                        lat = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN districts.lat ELSE EXCLUDED.lat END,
+                        lng = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN districts.lng ELSE EXCLUDED.lng END,
+                        coord_source = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN districts.coord_source ELSE EXCLUDED.coord_source END
                     """, districts, 500, (ps, d) -> {
                 ps.setString(1, d.getCode());
                 ps.setString(2, d.getProvinceCode());
@@ -215,9 +215,9 @@ public class LocationSyncService {
                         district_code = EXCLUDED.district_code,
                         name_kh = EXCLUDED.name_kh,
                         name_en = EXCLUDED.name_en,
-                        lat = EXCLUDED.lat,
-                        lng = EXCLUDED.lng,
-                        coord_source = EXCLUDED.coord_source
+                        lat = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN communes.lat ELSE EXCLUDED.lat END,
+                        lng = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN communes.lng ELSE EXCLUDED.lng END,
+                        coord_source = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN communes.coord_source ELSE EXCLUDED.coord_source END
                     """, communes, 500, (ps, c) -> {
                 ps.setString(1, c.getCode());
                 ps.setString(2, c.getProvinceCode());
@@ -238,9 +238,9 @@ public class LocationSyncService {
                         commune_code = EXCLUDED.commune_code,
                         name_kh = EXCLUDED.name_kh,
                         name_en = EXCLUDED.name_en,
-                        lat = EXCLUDED.lat,
-                        lng = EXCLUDED.lng,
-                        coord_source = EXCLUDED.coord_source
+                        lat = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN villages.lat ELSE EXCLUDED.lat END,
+                        lng = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN villages.lng ELSE EXCLUDED.lng END,
+                        coord_source = CASE WHEN EXCLUDED.lat IS NULL OR EXCLUDED.lng IS NULL THEN villages.coord_source ELSE EXCLUDED.coord_source END
                     """, villages, 1000, (ps, v) -> {
                 ps.setString(1, v.getCode());
                 ps.setString(2, v.getProvinceCode());

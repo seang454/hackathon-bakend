@@ -44,8 +44,8 @@ spring:
       lifecycle-management: start_only
   servlet:
     multipart:
-      max-file-size: 100MB
-      max-request-size: 105MB
+      max-file-size: 25MB
+      max-request-size: 27MB
   ai:
     model:
       chat: google-genai
