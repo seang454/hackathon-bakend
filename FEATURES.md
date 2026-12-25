@@ -260,6 +260,7 @@ Add these when turning the platform into a paid SaaS product *(note: Open-Meteo 
 * **Purpose:** Monetizes the platform with **Free**, **Pro / Farm**, and **Business / Agribusiness** tiers using **Bakong KHQR** (supporting dynamic `direct` and Cambodia `proxy` mode).
 * **Internal Components:** `BakongProperties`, `BakongClient` (EMVCo CRC-16 KHQR generator + MD5 verification), `SubscriptionPlan`, `UserSubscription`, `PaymentTransaction`, `BillingService`, `BillingController`.
 * **API Endpoints:** `GET /api/v1/billing/plans`, `GET /api/v1/billing/subscription`, `POST /api/v1/billing/checkout`, `GET /api/v1/billing/verify/{md5}`
+* **When Bakong gives no answer** (its limit of 100 requests a day is reached, or it is down): a buyer can still pay. After they press "I've paid" (`verify?ask=true`), every administrator with a linked Telegram account or a confirmed email address gets a message, and the payment is first in the list on the Admin page. The plan starts when an administrator confirms the payment (`POST /api/v1/admin/payments/{id}/confirm`) or when Bakong answers later. The buyer's word alone never starts a plan.
 
 | Feature | **FREE** (\$0) | **PRO / FARM** (\$2.99 / mo) | **BUSINESS** (\$19.99 / mo) |
 | :--- | :---: | :---: | :---: |

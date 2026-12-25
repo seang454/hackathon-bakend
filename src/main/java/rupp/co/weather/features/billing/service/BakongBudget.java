@@ -50,6 +50,13 @@ public class BakongBudget {
         return Boolean.TRUE.equals(jdbc.queryForObject("SELECT limit_reached FROM bakong_budget WHERE id = 1", Boolean.class));
     }
 
+    /** True while Bakong gives no answer: the limit is reached, or a request failed a moment ago. */
+    boolean closed() {
+        return Boolean.TRUE.equals(jdbc.queryForObject("""
+                SELECT limit_reached OR blocked_until > now() OR (day = ? AND used >= ?) FROM bakong_budget WHERE id = 1
+                """, Boolean.class, LocalDate.now(CAMBODIA), properties.getDailyRequestLimit()));
+    }
+
     /** True while nobody can ask Bakong because the requests of the day are used up. */
     boolean usedUp() {
         return Boolean.TRUE.equals(jdbc.queryForObject("""

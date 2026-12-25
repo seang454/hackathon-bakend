@@ -314,7 +314,12 @@ public class AlertMessageRenderer {
                 + esc(timeLine(a, en)) + "<br>" + esc(sourceLine(a, en)) + "<br>" + esc(scopeLine(a, en))
                 + (a.isAiAnalyzed() ? "<br>" + (en ? "Advice wording by AI, checked automatically" : "ពាក្យណែនាំដោយ AI ដែលបានត្រួតពិនិត្យស្វ័យប្រវត្តិ") : "")
                 + "</p>" + disclaimerHtml();
-        return page(en, title(a.getMetric(), type, en), en ? a.getLocationNameEn() : a.getLocationNameKh(), severity.label(en), body);
+        return page(en, title(a.getMetric(), type, en), en ? a.getLocationNameEn() : a.getLocationNameKh(), severity.label(en), body,
+                ADVICE_URL, openApp(en));
+    }
+
+    private static String openApp(boolean en) {
+        return en ? "Open the app" : "បើកកម្មវិធី";
     }
 
     private static String explanationTitle(boolean en) {
@@ -332,11 +337,16 @@ public class AlertMessageRenderer {
 
     /** Account and test messages: no hazard heading, no severity, no weather wording. */
     public static String accountHtml(String heading, String label, List<String> paragraphs, boolean en) {
+        return accountHtml(heading, label, paragraphs, en, ADVICE_URL, openApp(en));
+    }
+
+    /** The same with a button that opens another page. */
+    public static String accountHtml(String heading, String label, List<String> paragraphs, boolean en, String url, String button) {
         StringBuilder body = new StringBuilder();
         for (String p : paragraphs) {
             body.append("<p style=\"margin:0 0 12px;font-size:15px;line-height:1.7;color:#10222c;\">").append(esc(p)).append("</p>");
         }
-        return page(en, heading, null, label, body.toString());
+        return page(en, heading, null, label, body.toString(), url, button);
     }
 
     private static String block(String bg, String border, String heading, String title, String text) {
@@ -348,7 +358,7 @@ public class AlertMessageRenderer {
                 """.formatted(bg, border, heading, esc(title), esc(text));
     }
 
-    private static String page(boolean en, String heading, String place, String badge, String body) {
+    private static String page(boolean en, String heading, String place, String badge, String body, String url, String button) {
         return """
                 <!DOCTYPE html>
                 <html lang="%s">
@@ -371,7 +381,7 @@ public class AlertMessageRenderer {
                 </html>
                 """.formatted(en ? "en" : "km", esc(heading),
                 place == null ? "" : "<div style=\"margin-top:6px;font-size:15px;line-height:1.6;\">📍 " + esc(place) + "</div>",
-                esc(badge), body, ADVICE_URL, en ? "Open the app" : "បើកកម្មវិធី");
+                esc(badge), body, url, esc(button));
     }
 
     private static String esc(String text) {

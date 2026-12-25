@@ -73,4 +73,12 @@ public class PaymentTransaction {
     /** The administrator who confirmed this payment by hand. Null when Bakong confirmed it. */
     @Column(name = "confirmed_by")
     private Long confirmedBy;
+
+    /** The buyer says they have paid, and Bakong has given no answer since then. A person can look for the money. */
+    @Column(name = "buyer_paid_at")
+    private OffsetDateTime buyerPaidAt;
+
+    /** When the administrators were asked to look for it. */
+    @Column(name = "admin_told_at")
+    private OffsetDateTime adminToldAt;
 }
