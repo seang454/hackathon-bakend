@@ -57,7 +57,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
                 || path.startsWith("/api/v1/ai/ask");
 
         int limit = strict ? strictLimitPerMinute : defaultLimitPerMinute;
-        String bucketKey = request.getRemoteAddr() + (strict ? ":strict" : ":api");
+        String bucketKey = request.getRemoteAddr() + (strict ? ":strict" : path.startsWith("/api/v1/open/") ? ":open" : ":api");
 
         AtomicInteger count = counters.get(bucketKey, k -> new AtomicInteger(0));
         int current = count.incrementAndGet();

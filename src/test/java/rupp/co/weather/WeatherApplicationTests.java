@@ -636,6 +636,106 @@ class WeatherApplicationTests {
         assertNotNull(register(email, "a-good-password").token(), "the address can be used again");
     }
 
+    // ------------------------------------------------------------------ API keys
+
+    @Autowired rupp.co.weather.features.apiaccess.ApiKeyService apiKeys;
+
+    private org.springframework.mock.web.MockHttpServletResponse open(String path, String key) throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(web)
+                .addFilters(web.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        var request = get(path);
+        if (key != null) request.header("X-Api-Key", key);
+        return mvc.perform(request).andReturn().getResponse();
+    }
+
+    private void businessPlan(long user, String end) {
+        db.update("INSERT INTO user_subscriptions(user_id,plan_code,status,starts_at,expires_at,created_at) "
+                + "VALUES (?,'BUSINESS','ACTIVE',now()-interval '30 days',now()+?::interval,now())", user, end);
+    }
+
+    @Test void anApiKeyWorksOnlyWithThePlanAndOnlyForOpenData() throws Exception {
+        long id = register(email(), "a-good-password").userId();
+        assertFalse(apiKeys.overview(id).allowed());
+        assertEquals(403, assertThrows(ApiException.class, () -> apiKeys.create(id, "Mine")).getStatus().value());
+
+        businessPlan(id, "1 day");
+        var made = apiKeys.create(id, " Farm system ");
+        assertEquals("Farm system", made.name());
+        assertFalse(apiKeys.overview(id).toString().contains(made.key()), "the full key is shown once");
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM api_keys WHERE key_hash=? OR key_prefix=?", Integer.class, made.key(), made.key()));
+
+        assertEquals(401, open("/api/v1/open/provinces", null).getStatus());
+        assertEquals(401, open("/api/v1/open/provinces", made.key() + "x").getStatus());
+        var good = open("/api/v1/open/provinces", made.key());
+        assertEquals(200, good.getStatus());
+        assertEquals("1000", good.getHeader("X-Daily-Limit"));
+        assertEquals("999", good.getHeader("X-Daily-Remaining"));
+        assertEquals(1, apiKeys.overview(id).usedToday());
+        assertNotNull(apiKeys.overview(id).keys().getFirst().lastUsedAt());
+        for (String closed : List.of("/api/v1/auth/me", "/api/v1/auth/api-keys", "/api/v1/billing/subscription", "/api/v1/admin/users", "/api/v1/open/nothing/../../auth/me")) {
+            assertNotEquals(200, open(closed, made.key()).getStatus(), closed);
+        }
+
+        db.update("UPDATE user_subscriptions SET expires_at=now()-interval '1 second' WHERE user_id=?", id);
+        assertEquals(403, open("/api/v1/open/provinces", made.key()).getStatus(), "the plan has ended");
+    }
+
+    @Test void deletedKeysAndOtherPeoplesKeys() throws Exception {
+        long id = register(email(), "a-good-password").userId();
+        long other = register(email(), "a-good-password").userId();
+        businessPlan(id, "1 day");
+        var made = apiKeys.create(id, "Mine");
+        assertThrows(ApiException.class, () -> apiKeys.revoke(other, made.id()));
+        assertEquals(200, open("/api/v1/open/provinces", made.key()).getStatus());
+        apiKeys.revoke(id, made.id());
+        assertEquals(401, open("/api/v1/open/provinces", made.key()).getStatus());
+
+        var second = apiKeys.create(id, "Second");
+        assertFalse(accounts.export(id).toString().contains(second.key()));
+        accounts.delete(id);
+        assertEquals(401, open("/api/v1/open/provinces", second.key()).getStatus());
+    }
+
+    @Test void theDailyLimitCoversAllKeysAndHoldsUnderParallelUse() throws Exception {
+        long id = register(email(), "a-good-password").userId();
+        businessPlan(id, "1 day");
+        var keys = List.of(apiKeys.create(id, "A").key(), apiKeys.create(id, "B").key());
+        db.update("INSERT INTO api_usage(user_id,day,requests) VALUES (?,(now() AT TIME ZONE 'Asia/Phnom_Penh')::date,995)", id);
+        var ok = new AtomicInteger();
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            List<Future<?>> all = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                String key = keys.get(i % 2);
+                all.add(pool.submit(() -> { if (open("/api/v1/open/provinces", key).getStatus() == 200) ok.incrementAndGet(); return null; }));
+            }
+            for (var one : all) one.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(5, ok.get());
+        assertEquals(1000, apiKeys.overview(id).usedToday());
+
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            List<Future<Boolean>> all = new ArrayList<>();
+            for (int i = 0; i < 8; i++) all.add(pool.submit(() -> {
+                try { apiKeys.create(id, "More"); return true; } catch (ApiException full) { return false; }
+            }));
+            for (var one : all) one.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(5, apiKeys.overview(id).keys().size());
+    }
+
+    @Test void oneAccountCannotSendTooManyRequestsInAMinute() throws Exception {
+        long id = register(email(), "a-good-password").userId();
+        businessPlan(id, "1 day");
+        String key = apiKeys.create(id, "Fast").key();
+        for (int i = 0; i < 60; i++) assertEquals(200, open("/api/v1/open/provinces", key).getStatus());
+        assertEquals(429, open("/api/v1/open/provinces", key).getStatus());
+        assertEquals(60, apiKeys.overview(id).usedToday(), "a refused request is not counted");
+    }
+
+    @Test void businessStaysOffSale(@Autowired BillingService billing) {
+        assertTrue(billing.listPlans().stream().noneMatch(p -> "BUSINESS".equals(p.getCode())));
+    }
+
     // ------------------------------------------------------------------ Telegram login
 
     private static JsonNode opened(String token, long person) {
