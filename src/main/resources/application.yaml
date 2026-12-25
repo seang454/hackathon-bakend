@@ -1,6 +1,12 @@
 server:
   port: ${SERVER_PORT:8080}
   shutdown: graceful
+  # The province borders are 1 MB and the list of places 0.4 MB. Slow phones gave up before they had arrived.
+  # The live streams (text/event-stream) are left out: they must arrive at once.
+  compression:
+    enabled: true
+    min-response-size: 2KB
+    mime-types: application/json,application/geo+json,application/problem+json,text/plain,text/html
 
 spring:
   application:
