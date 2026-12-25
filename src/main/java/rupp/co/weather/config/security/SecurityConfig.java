@@ -13,6 +13,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
+import rupp.co.weather.features.apiaccess.ApiKeyFilter;
 
 import java.util.Arrays;
 import java.util.List;
@@ -23,6 +24,7 @@ public class SecurityConfig {
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AuthRateLimitFilter authRateLimitFilter;
+    private final ApiKeyFilter apiKeyFilter;
 
     @Value("${app.security.cors.allowed-origins:http://localhost:3000,http://localhost:5173}")
     private String allowedOrigins;
@@ -54,6 +56,8 @@ public class SecurityConfig {
                                 "/api/v1/auth/favorites/**",
                                 "/api/v1/auth/email/**",
                                 "/api/v1/auth/account/**",
+                                "/api/v1/auth/api-keys",
+                                "/api/v1/auth/api-keys/**",
                                 "/api/v1/billing/subscription",
                                 "/api/v1/billing/checkout",
                                 "/api/v1/billing/pending",
@@ -63,6 +67,7 @@ public class SecurityConfig {
                                 "/api/v1/notifications/logs",
                                 "/api/v1/ai/history"
                         ).authenticated()
+                        .requestMatchers(org.springframework.http.HttpMethod.GET, ApiKeyFilter.PATH + "**").hasAuthority(ApiKeyFilter.AUTHORITY)
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC, jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,
@@ -80,6 +85,7 @@ public class SecurityConfig {
                 )
                 .addFilterBefore(authRateLimitFilter, UsernamePasswordAuthenticationFilter.class)
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(apiKeyFilter, JwtAuthenticationFilter.class)
                 .build();
     }
 

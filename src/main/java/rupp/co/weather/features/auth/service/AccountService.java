@@ -99,6 +99,7 @@ public class AccountService {
             user.setTelegramChatId(null);
             jdbc.update("UPDATE notification_subscriptions SET active = FALSE WHERE user_id = ? AND channel = 'TELEGRAM'", user.getId());
         }
+        jdbc.update("UPDATE api_keys SET revoked_at = now() WHERE user_id = ? AND revoked_at IS NULL", user.getId());
         user.setEmailVerified(true);
     }
 
@@ -117,6 +118,8 @@ public class AccountService {
         data.put("messagesSent", rows("SELECT channel, target, message, status, sent_at FROM notification_logs WHERE user_id = ? ORDER BY sent_at", userId));
         data.put("payments", rows("SELECT plan_code, amount, currency, status, created_at, paid_at FROM payment_transactions WHERE user_id = ? ORDER BY created_at", userId));
         data.put("plans", rows("SELECT plan_code, status, starts_at, expires_at FROM user_subscriptions WHERE user_id = ? ORDER BY starts_at", userId));
+        data.put("apiKeys", rows("SELECT name, key_prefix, created_at, last_used_at, revoked_at FROM api_keys WHERE user_id = ? ORDER BY id", userId));
+        data.put("apiUsage", rows("SELECT day, requests FROM api_usage WHERE user_id = ? ORDER BY day", userId));
         return data;
     }
 
@@ -129,6 +132,8 @@ public class AccountService {
             jdbc.update("DELETE FROM ai_conversations WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM favorite_locations WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM account_codes WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM api_keys WHERE user_id = ?", userId);
+            jdbc.update("DELETE FROM api_usage WHERE user_id = ?", userId);
             jdbc.update("DELETE FROM telegram_login_sessions WHERE user_id = ? OR link_user_id = ?", userId, userId);
             jdbc.update("DELETE FROM alert_deliveries WHERE subscription_id IN (SELECT id FROM notification_subscriptions WHERE user_id = ?)", userId);
             jdbc.update("UPDATE notification_subscriptions SET active = FALSE, target = 'deleted' WHERE user_id = ?", userId);
