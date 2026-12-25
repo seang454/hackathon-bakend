@@ -1465,6 +1465,9 @@ class WeatherApplicationTests {
         assertTrue(first.strip().endsWith("even if the data above is in Khmer.") && first.contains("ANSWER LANGUAGE: English"));
         String second = prompt.getAllValues().getLast();
         assertTrue(second.contains("ANSWER LANGUAGE: Khmer") && second.contains("Phnom Penh"));
+        // Only the Khmer question needs English words for the PDF search.
+        verify(gemini, times(1)).generateAnswer(anyString(), eq("តើថ្ងៃនេះអាកាសធាតុយ៉ាងណា?"));
+        verify(gemini, times(1)).generateAnswer(anyString(), anyString());
         var rules = org.mockito.ArgumentCaptor.forClass(String.class);
         verify(gemini, times(2)).streamAnswer(rules.capture(), anyString(), any(), any(), any(), any());
         assertTrue(rules.getValue().contains("- Mango: 6560 [Cambodia Agriculture Survey 2024") && rules.getValue().contains("NOT today's price"), "the numbers come from the database");
