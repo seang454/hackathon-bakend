@@ -36,8 +36,18 @@ public class BakongBudget {
     }
 
     void pause(Duration time, boolean limitReached) {
-        jdbc.update("UPDATE bakong_budget SET blocked_until = now() + make_interval(secs => ?), limit_reached = ? WHERE id = 1",
+        jdbc.update("UPDATE bakong_budget SET blocked_until = now() + make_interval(secs => ?), limit_reached = limit_reached OR ? WHERE id = 1",
                 time.toSeconds(), limitReached);
+    }
+
+    /** Bakong answered normally, so an earlier limit is over. */
+    void answered() {
+        jdbc.update("UPDATE bakong_budget SET limit_reached = FALSE WHERE id = 1 AND limit_reached");
+    }
+
+    /** Bakong's last word was that the limit is reached. It stays true after the pause until Bakong answers normally. */
+    boolean limitReached() {
+        return Boolean.TRUE.equals(jdbc.queryForObject("SELECT limit_reached FROM bakong_budget WHERE id = 1", Boolean.class));
     }
 
     /** True while nobody can ask Bakong because the requests of the day are used up. */

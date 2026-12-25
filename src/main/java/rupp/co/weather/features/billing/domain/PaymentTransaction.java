@@ -69,4 +69,8 @@ public class PaymentTransaction {
 
     @Column(name = "check_count", nullable = false)
     private int checkCount;
+
+    /** The administrator who confirmed this payment by hand. Null when Bakong confirmed it. */
+    @Column(name = "confirmed_by")
+    private Long confirmedBy;
 }

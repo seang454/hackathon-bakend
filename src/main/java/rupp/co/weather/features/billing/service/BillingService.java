@@ -4,8 +4,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.data.domain.Limit;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.client.HttpClientErrorException;
 import rupp.co.weather.common.exceptions.ApiException;
@@ -86,7 +86,6 @@ public class BillingService {
                 .build());
     }
 
-    @Transactional
     public CheckoutResponseDto createKhqrCheckout(Long userId, CheckoutRequestDto req) {
         if (!bakongProperties.isMockMode() && (!bakongProperties.isEnabled()
                 || bakongProperties.getToken().isBlank() || bakongProperties.getAccountId().isBlank())) {
@@ -111,6 +110,9 @@ public class BillingService {
         OffsetDateTime now = OffsetDateTime.now();
         String khqr = bakongClient.generateKhqr(amount, currency, billNumber, now.toInstant(), qrEnd(now).toInstant());
         String md5 = bakongClient.md5Hex(khqr);
+        if (!bakongProperties.isMockMode() && !canConfirmPayments(md5)) {
+            throw ApiException.serviceUnavailable("BANK_LIMIT: Bakong cannot confirm payments right now. Please try again tomorrow.");
+        }
 
         int windowMinutes = bakongProperties.getPaymentPendingWindowMinutes() > 0
                 ? bakongProperties.getPaymentPendingWindowMinutes()
@@ -138,6 +140,22 @@ public class BillingService {
                 userId, "PENDING", OffsetDateTime.now(), Limit.of(3)).stream().map(this::checkoutOf).toList();
     }
 
+    /** Nobody should pay while Bakong cannot be asked. After a reached limit, one request finds out if it is over. */
+    private boolean canConfirmPayments(String newMd5) {
+        if (budget.usedUp()) return false;
+        if (!budget.limitReached()) return true;
+        if (!budget.take(true)) return false;
+        try {
+            requireClear(bakongClient.checkTransactionByMd5(newMd5));
+            budget.answered();
+            return true;
+        } catch (RuntimeException ex) {
+            // Still blocked, or no answer: the last thing Bakong said was that the limit is reached.
+            budget.pause(isLimit(ex) ? Duration.ofHours(1) : Duration.ofMinutes(2), true);
+            return false;
+        }
+    }
+
     private CheckoutResponseDto checkoutOf(PaymentTransaction tx) {
         return new CheckoutResponseDto(
                 tx.getId(),
@@ -150,7 +168,9 @@ public class BillingService {
                 bakongProperties.isProxyMode() ? "proxy" : "direct",
                 bakongProperties.getPollIntervalMs(),
                 tx.getExpiresAt(),
-                qrEnd(tx.getCreatedAt())
+                qrEnd(tx.getCreatedAt()),
+                tx.getCreatedAt(),
+                "PENDING".equals(tx.getStatus()) ? notice() : null
         );
     }
 
@@ -182,6 +202,19 @@ public class BillingService {
     private PaymentTransaction own(Long userId, String md5) {
         return transactionRepository.findByMd5AndUserId(md5.trim(), userId)
                 .orElseThrow(() -> ApiException.notFound("Payment transaction not found for md5=" + md5));
+    }
+
+    /**
+     * An administrator saw the money in the shop's account. Works for a cancelled or ended payment too.
+     * Bakong is not asked, so this also helps while its daily limit is reached.
+     */
+    public void confirmByAdmin(long adminId, long paymentId) {
+        PaymentTransaction tx = transactionRepository.findById(paymentId)
+                .orElseThrow(() -> ApiException.notFound("Payment not found"));
+        if (!startPlan(tx, "{\"confirmedByAdmin\":true}", adminId)) {
+            throw new ApiException(HttpStatus.CONFLICT, "This payment is already confirmed");
+        }
+        log.info("Payment {} was confirmed by administrator {}", paymentId, adminId);
     }
 
     /** Finds payments whose buyer closed the page. One request covers all of them. */
@@ -230,13 +263,13 @@ public class BillingService {
                 answers.put(tx, requireClear(bakongClient.checkTransactionByMd5(tx.getMd5())));
             }
         } catch (RuntimeException ex) {
-            boolean limit = ex instanceof BankLimit || ex instanceof HttpClientErrorException http
-                    && (http.getStatusCode().value() == 429 || http.getResponseBodyAsString().toLowerCase(Locale.ROOT).contains("request limit"));
+            boolean limit = isLimit(ex);
             log.warn("No answer from Bakong about payment {}: {}", tx.getId(), limit ? "daily limit reached" : ex.getClass().getSimpleName());
             budget.pause(limit ? Duration.ofHours(1) : Duration.ofMinutes(2), limit);
             transactionTemplate.executeWithoutResult(status -> transactionRepository.planCheck(tx.getId(), now));
             return null;
         }
+        budget.answered();
         PaymentStatusDto result = null;
         for (var answer : answers.entrySet()) {
             PaymentTransaction open = answer.getKey();
@@ -281,6 +314,11 @@ public class BillingService {
     private static boolean isLimit(JsonNode answer) {
         return answer.path("responseCode").asInt(-1) != 0
                 && answer.path("responseMessage").asString("").toLowerCase(Locale.ROOT).contains("limit");
+    }
+
+    private static boolean isLimit(RuntimeException ex) {
+        return ex instanceof BankLimit || ex instanceof HttpClientErrorException http
+                && (http.getStatusCode().value() == 429 || http.getResponseBodyAsString().toLowerCase(Locale.ROOT).contains("request limit"));
     }
 
     private static final class BankLimit extends RuntimeException {
@@ -340,10 +378,16 @@ public class BillingService {
     }
 
     private PaymentStatusDto activate(PaymentTransaction tx, String response) {
+        startPlan(tx, response, null);
+        return reload(tx);
+    }
+
+    /** False when the payment was already paid. The same payment never starts a plan twice. */
+    private boolean startPlan(PaymentTransaction tx, String response, Long confirmedBy) {
         final SubscriptionPlan[] activatedPlan = new SubscriptionPlan[1];
         transactionTemplate.executeWithoutResult(status -> {
             OffsetDateTime now = OffsetDateTime.now();
-            if (transactionRepository.markPaidIfPending(tx.getMd5(), tx.getUserId(), now, response) == 1) {
+            if (transactionRepository.markPaidIfPending(tx.getMd5(), tx.getUserId(), now, response, confirmedBy) == 1) {
                 SubscriptionPlan plan = planRepository.findById(tx.getPlanCode()).orElseThrow();
                 subscriptionRepository.lockUser(tx.getUserId());
                 // Renewing the same plan early adds the new days after the days already paid for.
@@ -367,7 +411,7 @@ public class BillingService {
                 );
             }
         }
-        return reload(tx);
+        return activatedPlan[0] != null;
     }
 
     private PaymentStatusDto reload(PaymentTransaction tx) {
@@ -378,6 +422,10 @@ public class BillingService {
         boolean paid = "PAID".equals(tx.getStatus());
         return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), tx.getStatus(), paid, tx.getPaidAt(),
                 tx.getExpiresAt(), paid ? "Payment verified." : "Payment status: " + tx.getStatus(),
-                !paid && budget.usedUp() ? "BANK_LIMIT" : null);
+                paid ? null : notice());
+    }
+
+    private String notice() {
+        return budget.limitReached() || budget.usedUp() ? "BANK_LIMIT" : null;
     }
 }
