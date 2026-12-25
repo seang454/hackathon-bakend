@@ -25,6 +25,8 @@ import java.util.stream.Collectors;
 public class ApiKeyService {
 
     static final int MAX_KEYS = 5;
+    /** AI questions through the API for one account. Separate from the website, because an app asks much faster than a person. */
+    static final int AI_DAILY = 100;
     private static final String PREFIX = "cwk_";
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String TODAY = "(now() AT TIME ZONE 'Asia/Phnom_Penh')::date";
@@ -39,7 +41,8 @@ public class ApiKeyService {
 
     public record KeyDto(long id, String name, String prefix, OffsetDateTime createdAt, OffsetDateTime lastUsedAt) {}
 
-    public record OverviewDto(boolean allowed, int dailyLimit, int usedToday, int maxKeys, List<KeyDto> keys) {}
+    public record OverviewDto(boolean allowed, int dailyLimit, int usedToday, int aiDailyLimit, int aiUsedToday, int maxKeys,
+                              List<KeyDto> keys) {}
 
     /** One account with keys, as an administrator sees it. */
     public record CustomerDto(long userId, String fullName, String contact, boolean allowed, int dailyLimit,
@@ -57,7 +60,9 @@ public class ApiKeyService {
                 .stream().findFirst().orElse(0);
         var keys = jdbc.query("SELECT * FROM api_keys WHERE user_id = ? AND revoked_at IS NULL ORDER BY id",
                 (rs, i) -> keyOf(rs), userId);
-        return new OverviewDto(limit != null, limit == null ? 0 : limit, used, MAX_KEYS, keys);
+        int aiUsed = jdbc.queryForObject("SELECT count(*) FROM ai_conversations WHERE client_key = ? AND created_at >= date_trunc('day', now(), 'Asia/Phnom_Penh')",
+                Integer.class, "api:" + userId);
+        return new OverviewDto(limit != null, limit == null ? 0 : limit, used, limit == null ? 0 : AI_DAILY, aiUsed, MAX_KEYS, keys);
     }
 
     @Transactional

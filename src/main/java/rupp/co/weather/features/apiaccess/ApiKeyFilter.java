@@ -28,6 +28,9 @@ public class ApiKeyFilter extends OncePerRequestFilter {
     public static final String AUTHORITY = "API_KEY";
     static final int PER_MINUTE = 60;
 
+    /** Who sent the request. Never the same type as a signed-in person, so a key cannot act as one. */
+    public record Caller(long keyId, long userId) {}
+
     private final ApiKeyService keys;
     private final Cache<Long, AtomicInteger> minute = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofMinutes(1)).maximumSize(10_000).build();
@@ -63,7 +66,7 @@ public class ApiKeyFilter extends OncePerRequestFilter {
             return;
         }
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                "api-key-" + owner.keyId(), null, List.of(new SimpleGrantedAuthority(AUTHORITY))));
+                new Caller(owner.keyId(), owner.userId()), null, List.of(new SimpleGrantedAuthority(AUTHORITY))));
         chain.doFilter(request, response);
     }
 

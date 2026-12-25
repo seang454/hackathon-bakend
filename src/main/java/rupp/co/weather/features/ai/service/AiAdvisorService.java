@@ -111,7 +111,18 @@ public class AiAdvisorService {
             String clientIp
     ) {
         ValidatedRequest validated = validateRequest(code, question, image);
-        return askInternal(validated.code(), crop, validated.question(), trimHistory(history), validated.bytes(), validated.mimeType(), userId, clientIp);
+        return askInternal(validated.code(), crop, validated.question(), trimHistory(history), validated.bytes(), validated.mimeType(), userId,
+                userId != null ? ("user:" + userId) : ("ip:" + clientIp), billingService.getEffectivePlan(userId).getAiDailyLimit());
+    }
+
+    /** A question from a customer's own system. It has its own daily limit, and no answer is an error instead of a stand-in text. */
+    public AiAskResponseDto askForApi(String code, String crop, String question, long userId, int dailyLimit) {
+        ValidatedRequest validated = validateRequest(code, question, null);
+        AiAskResponseDto answer = askInternal(validated.code(), crop, validated.question(), null, null, null, userId, "api:" + userId, dailyLimit);
+        if (NO_AI.equals(answer.modelUsed())) {
+            throw ApiException.serviceUnavailable("The AI cannot answer right now. This question was not counted.");
+        }
+        return answer;
     }
 
     public SseEmitter streamAsk(
@@ -126,6 +137,8 @@ public class AiAdvisorService {
         ValidatedRequest validated = validateRequest(code, question, image);
         return streamAskInternal(validated.code(), crop, validated.question(), trimHistory(history), validated.bytes(), validated.mimeType(), userId, clientIp);
     }
+
+    private static final String NO_AI = "rule-based-fallback";
 
     private record ValidatedRequest(String code, String question, byte[] bytes, String mimeType) {}
 
@@ -184,11 +197,10 @@ public class AiAdvisorService {
             byte[] uploadedBytes,
             String uploadedMimeType,
             Long userId,
-            String clientIp
+            String clientKey,
+            int dailyLimit
     ) {
-        SubscriptionPlan plan = billingService.getEffectivePlan(userId);
-        String clientKey = userId != null ? ("user:" + userId) : ("ip:" + clientIp);
-        var reservation = quota.reserve(clientKey, plan.getAiDailyLimit());
+        var reservation = quota.reserve(clientKey, dailyLimit);
         boolean completed = false;
         try {
             // Opened only after the daily limit was checked, because this is the expensive part.
@@ -207,7 +219,7 @@ public class AiAdvisorService {
             Map<String, Object> context = buildLiveContext(loc, current, advisory, flood);
 
             String answer = null;
-            String modelUsed = "rule-based-fallback";
+            String modelUsed = NO_AI;
 
             List<Document> ragDocs = knowledgeIngestionService.searchRelevantChunks(buildRagQuery(question, cropCode, loc));
             List<String> citedSources = ragDocs.stream()
@@ -229,9 +241,7 @@ public class AiAdvisorService {
                     }
                     promptBuilder.append(chatPart(history, question));
 
-                    answer = (imageBytes != null)
-                            ? geminiClient.generateAnswerWithImage(SYSTEM_PROMPT, promptBuilder.toString(), imageBytes, imageMimeType)
-                            : geminiClient.generateAnswer(SYSTEM_PROMPT, promptBuilder.toString());
+                    answer = wholeAnswer(promptBuilder.toString(), imageBytes, imageMimeType);
                     if (answer != null && !answer.isBlank()) {
                         modelUsed = aiProperties.getProvider() + ":" + aiProperties.getModel()
                                 + (imageBytes != null ? ":vision" : "");
@@ -277,6 +287,18 @@ public class AiAdvisorService {
             );
         } finally {
             if (!completed) quota.release(reservation);
+        }
+    }
+
+    /** Waits for the complete text, over the same connection that the website chat uses. */
+    private String wholeAnswer(String prompt, byte[] image, String mimeType) {
+        var control = new rupp.co.weather.features.ai.client.StreamControl();
+        var timeout = deadlines.schedule(control::cancel, 105, java.util.concurrent.TimeUnit.SECONDS);
+        try {
+            return geminiClient.streamAnswer(SYSTEM_PROMPT, prompt, image, mimeType, control, chunk -> {});
+        } finally {
+            timeout.cancel(false);
+            control.detach();
         }
     }
 
@@ -483,7 +505,7 @@ public class AiAdvisorService {
     }
 
     public List<AiConversation> getRecentHistory(Long userId) {
-        return conversationRepository.findTop20ByUserIdOrderByCreatedAtDesc(userId);
+        return conversationRepository.ownChats(userId, org.springframework.data.domain.Limit.of(20));
     }
 
     /** Shown when the AI gives no answer. It is not saved and does not use up a daily question. */
