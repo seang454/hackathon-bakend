@@ -76,13 +76,14 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     @Modifying(clearAutomatically = true)
     @Query("""
             UPDATE PaymentTransaction t
-            SET t.status = 'PAID', t.paidAt = :paidAt, t.bakongResponse = :bakongResponse
+            SET t.status = 'PAID', t.paidAt = :paidAt, t.bakongResponse = :bakongResponse, t.confirmedBy = :confirmedBy
             WHERE t.md5 = :md5 AND t.userId = :userId AND t.status IN ('PENDING', 'EXPIRED')
             """)
     int markPaidIfPending(
             @Param("md5") String md5,
             @Param("userId") Long userId,
             @Param("paidAt") OffsetDateTime paidAt,
-            @Param("bakongResponse") String bakongResponse
+            @Param("bakongResponse") String bakongResponse,
+            @Param("confirmedBy") Long confirmedBy
     );
 }

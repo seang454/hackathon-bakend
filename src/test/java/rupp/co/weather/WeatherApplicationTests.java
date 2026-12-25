@@ -376,6 +376,74 @@ class WeatherApplicationTests {
         assertEquals(1, requestsUsed(), "a new day starts from zero");
     }
 
+    @Test void nobodyGetsAQrCodeWhileBakongCannotConfirmPayments() {
+        long user = buyer();
+        when(bakong.generateKhqr(anyDouble(), any(), any(), any(), any())).thenReturn("qr");
+        when(bakong.md5Hex("qr")).thenReturn("fresh");
+        var order = new rupp.co.weather.features.billing.dto.CheckoutRequestDto("PRO_FARM");
+        payment(user, "waiting", "PENDING", "-1 minute", "1 day", "1 day");
+        assertNull(billing().listPendingPayments(user).getFirst().notice());
+        db.update("UPDATE bakong_budget SET limit_reached=TRUE,blocked_until=now()+interval '1 hour'");
+        assertEquals("BANK_LIMIT", billing().listPendingPayments(user).getFirst().notice());
+
+        assertTrue(assertThrows(ApiException.class, () -> billing().createKhqrCheckout(user, order)).getMessage().startsWith("BANK_LIMIT"));
+        verify(bakong, never()).checkTransactionByMd5(any());
+
+        // The pause is over, but Bakong still says no.
+        db.update("UPDATE bakong_budget SET blocked_until=now()-interval '1 second'");
+        assertEquals("BANK_LIMIT", billing().listPendingPayments(user).getFirst().notice());
+        when(bakong.checkTransactionByMd5("fresh")).thenReturn(bakongAnswer(
+                "{\"responseCode\":1,\"responseMessage\":\"Daily request limit of 100 exceeded. Please try again tomorrow.\"}"));
+        assertThrows(ApiException.class, () -> billing().createKhqrCheckout(user, order));
+        assertThrows(ApiException.class, () -> billing().createKhqrCheckout(user, order));
+        verify(bakong, times(1)).checkTransactionByMd5("fresh");
+        assertEquals(1, db.queryForObject("SELECT count(*) FROM payment_transactions", Integer.class), "nothing new was saved");
+
+        // The next day it answers again.
+        db.update("UPDATE bakong_budget SET blocked_until=now()-interval '1 second'");
+        when(bakong.checkTransactionByMd5("fresh")).thenReturn(BANK_NOT_FOUND);
+        assertNull(billing().createKhqrCheckout(user, order).notice());
+        assertEquals("PENDING", paymentStatus("fresh"));
+    }
+
+    @Test void anAdministratorCanConfirmAPaymentOnceWithoutBakong() throws Exception {
+        long user = buyer();
+        payment(user, "seen", "PENDING", "-1 minute", "1 day", "-1 minute");
+        payment(user, "cancelled", "EXPIRED", "-1 hour", "1 day", "-1 minute");
+        db.update("UPDATE bakong_budget SET limit_reached=TRUE,blocked_until=now()+interval '1 hour'");
+        String seen = "/api/v1/admin/payments/" + db.queryForObject("SELECT id FROM payment_transactions WHERE md5='seen'", Long.class) + "/confirm";
+        String cancelled = "/api/v1/admin/payments/" + db.queryForObject("SELECT id FROM payment_transactions WHERE md5='cancelled'", Long.class) + "/confirm";
+        var boss = register(email(), "a-good-password");
+        assertEquals(403, asUser(null, "POST", seen).getStatus());
+        assertEquals(403, asUser(boss.token(), "POST", seen).getStatus());
+        assertEquals("PENDING", paymentStatus("seen"));
+
+        db.update("UPDATE users SET role='ROLE_ADMIN',full_name='Boss Name' WHERE id=?", boss.userId());
+        assertEquals(404, asUser(boss.token(), "POST", "/api/v1/admin/payments/0/confirm").getStatus());
+        List<Integer> answers = new ArrayList<>();
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            List<Future<Integer>> runs = new ArrayList<>();
+            for (int i = 0; i < 4; i++) runs.add(pool.submit(() -> asUser(boss.token(), "POST", seen).getStatus()));
+            for (var run : runs) answers.add(run.get(20, TimeUnit.SECONDS));
+        }
+        assertEquals(List.of(204, 409, 409, 409), answers.stream().sorted().toList());
+        assertEquals("PAID", paymentStatus("seen"));
+        assertEquals(30, paidDays(user), 0.1);
+        assertEquals(boss.userId(), db.queryForObject("SELECT confirmed_by FROM payment_transactions WHERE md5='seen'", Long.class));
+        assertTrue(asUser(boss.token(), "GET", "/api/v1/admin/payments").getContentAsString().contains("\"confirmedBy\":\"Boss Name\""));
+
+        // The buyer cancelled by mistake after paying.
+        assertEquals(204, asUser(boss.token(), "POST", cancelled).getStatus());
+        assertEquals(60, paidDays(user), 0.1);
+        // Bakong's own answer later must not add another month.
+        when(bakong.checkTransactionByMd5(any())).thenReturn(BANK_PAID);
+        db.update("UPDATE bakong_budget SET blocked_until=NULL");
+        billing().checkUnfinishedPayments();
+        assertTrue(billing().verifyPayment(user, "seen", true).subscriptionActivated());
+        verify(bakong, never()).checkTransactionByMd5(any());
+        assertEquals(60, paidDays(user), 0.1);
+    }
+
     @Test void aPressJustAfterACheckIsAnsweredSoon() {
         long user = buyer();
         payment(user, "impatient", "PENDING", "-4 minutes", "1 day", "3 minutes");

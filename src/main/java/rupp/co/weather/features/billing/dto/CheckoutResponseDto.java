@@ -15,6 +15,9 @@ public record CheckoutResponseDto(
         /** Until when the server keeps this payment open and checks it. */
         OffsetDateTime expiresAt,
         /** Until when a banking app accepts the QR code. */
-        OffsetDateTime qrExpiresAt
+        OffsetDateTime qrExpiresAt,
+        OffsetDateTime createdAt,
+        /** BANK_LIMIT when Bakong cannot be asked anymore today, so nobody should pay now. Otherwise null. */
+        String notice
 ) {
 }
