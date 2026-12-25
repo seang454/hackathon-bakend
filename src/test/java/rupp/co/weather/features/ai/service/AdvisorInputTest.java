@@ -43,13 +43,11 @@ class AdvisorInputTest {
         assertEquals("PEPPER", crop("Are my peppers ok?"));
     }
 
-    @Test void theAiGetsTheAveragesAndMayNotPredictAFieldOrAPrice() {
-        String prompt = AiAdvisorService.SYSTEM_PROMPT;
-        assertTrue(prompt.endsWith(AiAdvisorService.CROP_AVERAGES));
-        for (String average : List.of("ordinary rice 3200", "mango 6560", "cassava 12690", "cashew 810", "soybean 1457", "sesame 769")) assertTrue(prompt.contains(average), average);
-        assertFalse(AiAdvisorService.CROP_AVERAGES.toLowerCase().contains("rubber"));
-        for (String rule : List.of("Never predict the harvest of the user's own field", "not their field", "only for trees that already give fruit", "Never state a price as today's price",
-                "Answer farming questions about every crop", "Never state a dose")) assertTrue(prompt.contains(rule), rule);
+    @Test void theAiMayNotPredictAFieldOrInventAPrice() {
+        for (String rule : List.of("Never predict the harvest of the user's own field", "not their field", "only for trees that already give fruit", "it is not today's price",
+                "Never state any other price", "Answer farming questions about every crop", "Never state a dose", "not a soil test")) {
+            assertTrue(AiAdvisorService.SYSTEM_PROMPT.contains(rule), rule);
+        }
     }
 
     @Test void aLongChatKeepsItsNewestPart() {

@@ -1426,6 +1426,25 @@ class WeatherApplicationTests {
         }
     }
 
+    @Test void everybodyReadsCropNumbersAndOnlyAnAdministratorChangesThem() throws Exception {
+        String numbers = asUser(null, "GET", "/api/v1/agriculture/numbers").getContentAsString(java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(numbers.contains("\"code\":\"MANGO\"") && numbers.contains("6560") && numbers.contains("ស្វាយ") && numbers.contains("\"date\":\"2024-06-30\""), numbers);
+        assertEquals(200, asUser(null, "GET", "/api/v1/agriculture/soil?code=020401").getStatus());
+        assertEquals(400, asUser(null, "GET", "/api/v1/agriculture/soil?code=abc").getStatus());
+
+        var person = register(email(), "a-good-password");
+        for (String token : java.util.Arrays.asList(null, person.token())) {
+            assertEquals(403, asUser(token, "GET", "/api/v1/admin/crop-numbers").getStatus());
+            assertEquals(403, asUser(token, "POST", "/api/v1/admin/crop-numbers/1/reject").getStatus());
+            assertEquals(403, asUser(token, "POST", "/api/v1/admin/crop-numbers/check?source=WFP").getStatus());
+        }
+        db.update("UPDATE users SET role='ROLE_ADMIN' WHERE id=?", person.userId());
+        String view = asUser(person.token(), "GET", "/api/v1/admin/crop-numbers").getContentAsString();
+        assertTrue(view.contains("\"waiting\":[]") && view.contains("\"kinds\":[\"USD_RATE\"]"), view);
+        assertEquals(400, asUser(person.token(), "POST", "/api/v1/admin/crop-numbers/check?source=OTHER").getStatus());
+        assertEquals(409, asUser(person.token(), "POST", "/api/v1/admin/crop-numbers/999999/accept").getStatus());
+    }
+
     @Test void theAiGetsTheAskedPlaceItsForecastAndTheLanguage(@Autowired AiAdvisorService advisor) {
         when(gemini.isConfigured()).thenReturn(true);
         when(gemini.streamAnswer(anyString(), anyString(), any(), any(), any(), any())).thenReturn("A test answer");
@@ -1446,6 +1465,9 @@ class WeatherApplicationTests {
         assertTrue(first.strip().endsWith("even if the data above is in Khmer.") && first.contains("ANSWER LANGUAGE: English"));
         String second = prompt.getAllValues().getLast();
         assertTrue(second.contains("ANSWER LANGUAGE: Khmer") && second.contains("Phnom Penh"));
+        var rules = org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(gemini, times(2)).streamAnswer(rules.capture(), anyString(), any(), any(), any(), any());
+        assertTrue(rules.getValue().contains("- Mango: 6560 [Cambodia Agriculture Survey 2024") && rules.getValue().contains("NOT today's price"), "the numbers come from the database");
     }
 
     @Test void theAiAsksWhichVillageIsMeantAndUnderstandsTheReplies(@Autowired AiAdvisorService advisor, @Autowired org.springframework.context.ApplicationContext context) {
