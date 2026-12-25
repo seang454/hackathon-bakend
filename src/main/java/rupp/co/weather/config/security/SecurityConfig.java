@@ -68,6 +68,7 @@ public class SecurityConfig {
                                 "/api/v1/ai/history"
                         ).authenticated()
                         .requestMatchers(org.springframework.http.HttpMethod.GET, ApiKeyFilter.PATH + "**").hasAuthority(ApiKeyFilter.AUTHORITY)
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, ApiKeyFilter.PATH + "ai/ask").hasAuthority(ApiKeyFilter.AUTHORITY)
                         .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ASYNC, jakarta.servlet.DispatcherType.ERROR).permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers(org.springframework.http.HttpMethod.GET,

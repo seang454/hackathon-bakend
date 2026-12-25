@@ -894,6 +894,73 @@ class WeatherApplicationTests {
         }
     }
 
+    private org.springframework.mock.web.MockHttpServletResponse askApi(String key, String json) throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(web)
+                .addFilters(web.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/api/v1/open/ai/ask")
+                .contentType("application/json").content(json);
+        if (key != null) request.header("X-Api-Key", key);
+        return mvc.perform(request).andReturn().getResponse();
+    }
+
+    @MockitoBean rupp.co.weather.features.ai.client.GeminiClient gemini;
+
+    @Test void aiThroughTheApiHasItsOwnLimitAndStaysOutOfTheChats(@Autowired AiAdvisorService advisor) throws Exception {
+        long id = register(email(), "a-good-password").userId();
+        businessPlan(id, "1 day");
+        String key = apiKeys.create(id, "AI").key();
+        String question = "{\"question\":\"How do I use this?\"}";
+        assertEquals(401, askApi(null, question).getStatus());
+        assertEquals(400, askApi(key, "{\"question\":\" \"}").getStatus());
+        assertEquals(400, askApi(key, "{\"question\":\"" + "x".repeat(1001) + "\"}").getStatus());
+        assertEquals(503, askApi(key, question).getStatus(), "no stand-in answer when the AI is down");
+        assertEquals(0, apiKeys.overview(id).aiUsedToday());
+
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.streamAnswer(anyString(), anyString(), any(), any(), any(), any())).thenReturn("A test answer");
+        var good = askApi(key, question);
+        assertEquals(200, good.getStatus());
+        assertTrue(good.getContentAsString().contains("A test answer"));
+        assertEquals(1, apiKeys.overview(id).aiUsedToday());
+        assertTrue(advisor.getRecentHistory(id).isEmpty(), "not mixed with the owner's own chats");
+        assertTrue(accounts.export(id).toString().contains("How do I use this?"), "but part of the owner's data");
+
+        db.update("INSERT INTO ai_conversations(user_id,client_key,location_code,question,answer,model_used,created_at) "
+                + "SELECT ?,?,'KH','q','a','test',now() FROM generate_series(1,99)", id, "api:" + id);
+        assertEquals(429, askApi(key, question).getStatus());
+        assertEquals("A test answer", advisor.ask(null, null, "On the website", null, null, id, "192.0.2.78").answer(), "the website limit is separate");
+        assertEquals(1, advisor.getRecentHistory(id).size());
+
+        db.update("UPDATE user_subscriptions SET expires_at=now()-interval '1 second' WHERE user_id=?", id);
+        assertEquals(403, askApi(key, question).getStatus());
+    }
+
+    @Test void apiWarningsAreNeverMistakenForAnOfficialAllClear() throws Exception {
+        long id = register(email(), "a-good-password").userId();
+        long other = register(email(), "a-good-password").userId();
+        businessPlan(id, "1 day");
+        String key = apiKeys.create(id, "Warnings").key();
+        db.update("INSERT INTO provinces(code,name_en,name_kh,weather_api_province) VALUES ('97','Test place','Test place','Test') ON CONFLICT DO NOTHING");
+        for (Object[] one : new Object[][]{{null, "PUBLIC-ONE"}, {other, "PRIVATE-ONE"}}) {
+            db.update("INSERT INTO weather_alerts(alert_type,location_code,metric,severity,message_en,message_kh,triggered_at,active,lifecycle,expires_at,user_id) "
+                    + "VALUES ('PUBLIC_HAZARD','97','TEMP_C','HIGH',?,'km',now(),true,'ACTIVE',now()+interval '1 hour',?)", one[1], one[0]);
+        }
+        try {
+            String found = open("/api/v1/open/alerts?code=97", key).getContentAsString();
+            assertTrue(found.contains("PUBLIC-ONE") && found.contains("\"official\":false") && found.contains("not mean that the place is safe"), found);
+            assertFalse(found.contains("PRIVATE-ONE"), "other people's reminders stay private");
+            assertEquals(404, open("/api/v1/open/alerts?code=98", key).getStatus());
+            assertEquals(400, open("/api/v1/open/alerts", key).getStatus());
+            String flood = open("/api/v1/open/flood-risk?code=97", key).getContentAsString();
+            assertTrue(flood.contains("UNKNOWN") && flood.contains("\"official\":false") && flood.contains("does not mean the area is safe"), flood);
+            assertEquals(200, open("/api/v1/open/farming/crops", key).getStatus());
+            assertEquals(404, open("/api/v1/open/farming/advice?code=97&crop=NOTHING", key).getStatus());
+        } finally {
+            db.update("DELETE FROM weather_alerts WHERE location_code='97'");
+            db.update("DELETE FROM provinces WHERE code='97'");
+        }
+    }
+
     @Test void anUnansweredQuestionIsNotSavedOrCounted(@Autowired AiAdvisorService advisor) {
         var answer = advisor.ask(null, null, "How do I use this website?", "User: hello", null, null, "192.0.2.77");
         assertEquals("rule-based-fallback", answer.modelUsed());
