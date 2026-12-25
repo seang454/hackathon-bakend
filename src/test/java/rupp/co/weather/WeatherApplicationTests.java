@@ -1285,15 +1285,43 @@ class WeatherApplicationTests {
         assertTrue(first.strip().endsWith("even if the data above is in Khmer.") && first.contains("ANSWER LANGUAGE: English"));
         String second = prompt.getAllValues().getLast();
         assertTrue(second.contains("ANSWER LANGUAGE: Khmer") && second.contains("Phnom Penh"));
+    }
 
-        db.update("INSERT INTO districts(code,province_code,name_kh,name_en,lat,lng) VALUES ('0202','02','ថ្មគោល','Thma Koul',13.2,103.0) ON CONFLICT DO NOTHING");
-        db.update("INSERT INTO communes(code,province_code,district_code,name_kh,name_en,lat,lng) VALUES ('020203','02','0202','អូរតាគី','Ou Ta Ki',13.2,103.0) ON CONFLICT DO NOTHING");
-        db.update("INSERT INTO villages(code,province_code,district_code,commune_code,name_kh,name_en,lat,lng) VALUES ('02020399','02','0202','020203','សាកល្បងមួយ','Sakalbang One',13.2,103.0)");
+    @Test void theAiAsksWhichVillageIsMeantAndUnderstandsTheReplies(@Autowired AiAdvisorService advisor, @Autowired org.springframework.context.ApplicationContext context) {
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.streamAnswer(anyString(), anyString(), any(), any(), any(), any())).thenReturn("A test answer");
+        db.update("INSERT INTO provinces(code,name_kh,name_en,weather_api_province,lat,lng) VALUES ('02','បាត់ដំបង','Battambang','Battambang',13.09,103.19),"
+                + "('12','ភ្នំពេញ','Phnom Penh','Phnom Penh',11.55,104.92) ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO districts(code,province_code,name_kh,name_en,lat,lng) VALUES ('0202','02','ថ្មគោល','Thma Koul',13.2,103.0),"
+                + "('1201','12','ចំការមន','Chamkar Mon',11.5,104.9) ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO communes(code,province_code,district_code,name_kh,name_en,lat,lng) VALUES ('020203','02','0202','អូរតាគី','Ou Ta Ki',13.2,103.0),"
+                + "('020204','02','0202','ជ្រៃ','Chrey',13.2,103.0),('120101','12','1201','ទន្លេបាសាក់','Tonle Basak',11.5,104.9) ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO villages(code,province_code,district_code,commune_code,name_kh,name_en,lat,lng) VALUES "
+                + "('02020399','02','0202','020203','សាកល្បងមួយ','S''akalbang One',13.2,103.0),('02020499','02','0202','020204','សាកល្បងមួយ','S''akalbang One',13.2,103.0),"
+                + "('12010199','12','1201','120101','សាកល្បងមួយ','S''akalbang One',11.5,104.9),('12010198','12','1201','120101','មួយ','One',11.5,104.9)");
+        Object directory = context.getBean("placeDirectory");
+        org.springframework.test.util.ReflectionTestUtils.setField(directory, "loaded", null);
         try {
-            assertEquals("02020399", advisor.ask("12", null, "ភូមិសាកល្បងមួយ ខេត្តបាត់ដំបង មានភ្លៀងទេ?", null, null, null, "192.0.2.90").locationCode());
-            assertEquals("02020399", advisor.ask("12", null, "Will it rain in Sakalbang One village?", null, null, null, "192.0.2.91").locationCode());
+            String question = "Will it rain in S'akalbang One village?";
+            var prompt = org.mockito.ArgumentCaptor.forClass(String.class);
+            assertEquals("120101", advisor.ask("120101", null, "Will it rain in Sakalbong One village?", null, null, null, "192.0.2.92").locationCode(),
+                    "a wrong spelling keeps the selected place and is not read as the village One");
+            assertEquals("12010199", advisor.ask("120101", null, question, null, null, null, "192.0.2.92").locationCode(), "the selected commune has one");
+            assertEquals("02020399", advisor.ask(null, null, "ភូមិសាកល្បងមួយ ឃុំអូរតាគី មានភ្លៀងទេ?", null, null, null, "192.0.2.92").locationCode());
+
+            assertNull(advisor.ask(null, null, question, null, null, null, "192.0.2.93").locationCode());
+            assertNotNull(advisor.ask(null, null, "Battambang", "User: " + question + "\nAssistant: Which one?", null, null, "192.0.2.93"));
+            assertEquals("02020399", advisor.ask(null, null, "Ou Ta Ki", "User: " + question + "\nAssistant: Which one?\nUser: Battambang\nAssistant: Which commune?",
+                    null, null, "192.0.2.93").locationCode());
+
+            verify(gemini, times(6)).streamAnswer(anyString(), prompt.capture(), any(), any(), any(), any());
+            String first = prompt.getAllValues().get(3);
+            assertTrue(first.contains("\"placeNotClear\":[{\"nameEn\":\"S'akalbang One\",\"nameKh\":\"សាកល្បងមួយ\",\"howMany\":3,\"choices\":[{\"level\":\"village\""), first);
+            assertTrue(first.contains("\"communeEn\":\"Ou Ta Ki\"") && first.contains("\"districtEn\":\"Thma Koul\"") && first.contains("\"provinceEn\":\"Phnom Penh\""));
+            assertTrue(prompt.getAllValues().get(4).contains("\"howMany\":2"), "only the two in Battambang are left");
         } finally {
-            db.update("DELETE FROM villages WHERE code='02020399'");
+            db.update("DELETE FROM villages WHERE name_kh IN ('សាកល្បងមួយ','មួយ')");
+            org.springframework.test.util.ReflectionTestUtils.setField(directory, "loaded", null);
         }
     }
 

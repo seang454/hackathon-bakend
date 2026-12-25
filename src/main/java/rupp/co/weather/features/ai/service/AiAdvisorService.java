@@ -63,7 +63,7 @@ public class AiAdvisorService {
             Format numbers and units in clean plain text (e.g., 3.5 t/ha, ET0 6.05 mm, 2.10 kPa) — never use LaTeX math syntax ($...$).
             Base your weather, AQI, UV, flood, marine, and farming advice strictly on the LIVE CONTEXT JSON, KNOWLEDGE BASE EXCERPTS, and any attached photo (never invent weather measurements).
             PLACES: "places" in the LIVE CONTEXT JSON holds the places this question is about, each with its own data. Answer for exactly these places and name them. When there are several, compare them. The user may ask about any place in Cambodia, not only the one selected on the website.
-            If "placeNotClear" is present, several places share that name: list them with their districts and provinces and ask which one is meant, before giving any local weather. If the question names a place that is not in "places", say that you could not find it, say which place your data is for, and ask for its commune and province.
+            If "placeNotClear" is present, "howMany" places share that name: say so, list the "choices" with their commune or district and province when they are given, and ask which one is meant (its commune, district and province), before giving any local weather. If the question names a place that is not in "places", say that you could not find it, say which place your data is for, and ask for its commune and province.
             FORECAST: Answer questions about days, rain and wind from "dailyForecast" (7 days, today first) and "nextHours", and name the days with their dates. If they are missing, say that the forecast is not available now. A forecast can change; do not promise it.
             DYNAMIC CLARIFICATION: If LIVE CONTEXT JSON shows "locationSpecified": false and the user asks about live local weather, rain, AQI, UV, flood, marine, or farm spraying/irrigation without naming a province, politely ask which Cambodian province or city they want to check (e.g., Phnom Penh, Battambang, Siem Reap, Kampot, Preah Sihanouk) instead of guessing. If their question is about general Cambodia research in KNOWLEDGE BASE EXCERPTS, an uploaded photo, or how to use this platform, answer it directly.
             When analyzing an attached crop/leaf/field photo, identify visible signs of disease, pests, nutrient deficiency, drought/heat stress, or waterlogging, state confidence/limitations honestly, and combine field-care advice with any available live spray windows and weather forecast.
@@ -93,6 +93,7 @@ public class AiAdvisorService {
 
     /** A longer message is a question of its own, not a reply to "which one do you mean?". */
     private static final int SHORT_REPLY = 60;
+    private static final int MAX_CHOICES = 6;
     private final PlaceDirectory placeDirectory;
     private final AdvisorQuota quota;
     private final java.util.concurrent.ScheduledExecutorService deadlines =
@@ -209,12 +210,17 @@ public class AiAdvisorService {
 
     private PlaceNames.Found findPlaces(String question, String history, String chosenCode) {
         PlaceNames.Found found = placeDirectory.find(question, chosenCode);
-        String before = lastUserMessage(history);
-        if (before == null || question.length() > SHORT_REPLY) return found;
+        String reply = question;
         // "Kandal" as the reply to "which Kokir do you mean?" is about Kokir in Kandal, not the whole province.
-        if (placeDirectory.find(before, chosenCode).unclear().isEmpty()) return found;
-        PlaceNames.Found both = placeDirectory.find(joinReply(before, question), chosenCode);
-        return both.unclear().isEmpty() && !both.places().isEmpty() ? both : found;
+        for (String before : lastUserMessages(history)) {
+            if (reply.length() > SHORT_REPLY) break;
+            int choices = placeDirectory.find(before, chosenCode).unclear().size();
+            reply = joinReply(before, reply);
+            if (choices == 0) continue;
+            PlaceNames.Found both = placeDirectory.find(reply, chosenCode);
+            return both.unclear().size() < choices ? both : found;
+        }
+        return found;
     }
 
     /** "in" before the reply, because a short name such as "Memut" only counts as a place after such a word. */
@@ -224,12 +230,13 @@ public class AiAdvisorService {
         return before + (khmer ? "\nនៅ" : "\nin ") + answer;
     }
 
-    static String lastUserMessage(String history) {
-        int at = history == null ? -1 : ("\n" + history).lastIndexOf("\nUser: ");
-        if (at < 0) return null;
-        String message = history.substring(at + 6);
-        int end = message.indexOf("\nAssistant: ");
-        return (end < 0 ? message : message.substring(0, end)).strip();
+    /** The user's own earlier messages, the newest first. */
+    static List<String> lastUserMessages(String history) {
+        List<String> messages = new java.util.ArrayList<>();
+        for (String message : (history == null ? "" : history).split("\n(?=User: |Assistant: )")) {
+            if (message.startsWith("User: ")) messages.addFirst(message.substring(6).strip());
+        }
+        return messages;
     }
 
     /** What a question is about. A place named in the question comes before the one selected on the website. */
@@ -642,10 +649,26 @@ public class AiAdvisorService {
             places.add(about);
         }
         if (!places.isEmpty()) context.put("places", places);
-        if (!subject.unclear().isEmpty()) context.put("placeNotClear", subject.unclear().stream().map(this::placeLabel).toList());
+        if (!subject.unclear().isEmpty()) context.put("placeNotClear", notClear(subject.unclear()));
         if (advisory != null) context.put("farmingAdvisory", advisory);
         if (flood != null) context.put("floodRisk", flood);
         return context;
+    }
+
+    /** One entry for each shared name. A name with many places is only counted, because nobody reads a list of thirty. */
+    private List<Map<String, Object>> notClear(List<LocationSearchResultDto> choices) {
+        Map<String, List<LocationSearchResultDto>> byName = new LinkedHashMap<>();
+        choices.forEach(p -> byName.computeIfAbsent(p.nameEn(), name -> new java.util.ArrayList<>()).add(p));
+        List<Map<String, Object>> names = new java.util.ArrayList<>();
+        byName.forEach((name, same) -> {
+            Map<String, Object> entry = new LinkedHashMap<>();
+            entry.put("nameEn", name);
+            entry.put("nameKh", same.getFirst().nameKh());
+            entry.put("howMany", same.size());
+            if (same.size() <= MAX_CHOICES) entry.put("choices", same.stream().map(this::placeLabel).toList());
+            names.add(entry);
+        });
+        return names;
     }
 
     private Map<String, Object> placeLabel(LocationSearchResultDto place) {
@@ -653,21 +676,17 @@ public class AiAdvisorService {
         label.put("level", place.level());
         label.put("nameEn", place.nameEn());
         label.put("nameKh", place.nameKh());
-        if (place.code().length() > 4) {
-            LocationSearchResultDto district = safeGet(() -> locationService.getByCode(place.code().substring(0, 4)));
-            if (district != null) {
-                label.put("districtEn", district.nameEn());
-                label.put("districtKh", district.nameKh());
-            }
-        }
-        if (!"province".equals(place.level())) {
-            LocationSearchResultDto province = safeGet(() -> locationService.getByCode(place.provinceCode()));
-            if (province != null) {
-                label.put("provinceEn", province.nameEn());
-                label.put("provinceKh", province.nameKh());
-            }
-        }
+        if (place.code().length() > 6) putArea(label, "commune", place.code().substring(0, 6));
+        if (place.code().length() > 4) putArea(label, "district", place.code().substring(0, 4));
+        if (place.code().length() > 2) putArea(label, "province", place.code().substring(0, 2));
         return label;
+    }
+
+    private void putArea(Map<String, Object> label, String level, String code) {
+        LocationSearchResultDto area = safeGet(() -> placeDirectory.place(code));
+        if (area == null) return;
+        label.put(level + "En", area.nameEn());
+        label.put(level + "Kh", area.nameKh());
     }
 
     private String buildRagQuery(String question, String cropCode, LocationSearchResultDto loc) {
