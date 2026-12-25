@@ -43,6 +43,13 @@ class AdvisorInputTest {
         assertEquals("PEPPER", crop("Are my peppers ok?"));
     }
 
+    @Test void theAiMayNotPredictAFieldOrInventAPrice() {
+        for (String rule : List.of("Never predict the harvest of the user's own field", "not their field", "only for trees that already give fruit", "it is not today's price",
+                "Never state any other price", "Answer farming questions about every crop", "Never state a dose", "not a soil test")) {
+            assertTrue(AiAdvisorService.SYSTEM_PROMPT.contains(rule), rule);
+        }
+    }
+
     @Test void aLongChatKeepsItsNewestPart() {
         assertNull(AiAdvisorService.trimHistory("  "));
         String trimmed = AiAdvisorService.trimHistory("a".repeat(9000) + "END");

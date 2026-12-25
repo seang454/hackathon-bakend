@@ -151,6 +151,12 @@ app:
     connect-timeout-ms: 5000
     read-timeout-ms: 15000
 
+  crop-data: # market prices every Monday, FAO averages on the first day of the month (an administrator decides)
+    wfp-url: https://data.humdata.org/dataset/086162d6-7ad7-447d-83cc-1535201aa584/resource/3ff6e50c-0e28-422f-a181-d7a17e57174a/download/wfp_food_prices_khm.csv
+    faostat-url: https://bulks-faostat.fao.org/production/Production_Crops_Livestock_E_Asia.zip
+    wfp-cron: "0 0 4 * * MON"
+    faostat-cron: "0 30 4 1 * *"
+
   odc:
     base-url: https://data.opendevelopmentcambodia.net/api/3/action
 

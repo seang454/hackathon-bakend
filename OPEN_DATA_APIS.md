@@ -199,7 +199,25 @@ Once you get an `id` (e.g. `pd_66a8603700604c000123e144`) from the list above, u
 
 ---
 
-## 4. Which API Powers Each Feature (Quick Mapping)
+## 4. Crop numbers (table `crop_values`)
+
+Averages, prices and the dollar rate live in one table, each with its date and source. The Crop weather page and the AI both read them there.
+
+| Source | Gives | When | Shown at once? |
+|---|---|---|---|
+| [WFP food prices](https://data.humdata.org/dataset/wfp-food-prices-for-cambodia), CC BY-IGO | Wholesale market prices, 7 crops | Mondays 04:00, and at the first start | Yes, except a price that moved more than 2.5 times |
+| [FAOSTAT](https://www.fao.org/faostat/en/#data/QCL), CC BY 4.0 | Average harvest of soybean, peanut and sesame | 1st of the month 04:30 | No, an administrator accepts it |
+| Cambodia Agriculture Survey 2024 (PDF) | Average harvest, 12 products | Typed by an administrator | Yes |
+| News and buyers | Prices paid to farmers | Typed by an administrator | Yes |
+| National Bank of Cambodia | Dollar rate | Typed by an administrator | Yes |
+| [SoilGrids](https://soilgrids.org), CC BY 4.0 | Topsoil pH, clay and sand per commune (`commune_soil`) | Once, in migration V26 | Yes |
+
+FAOSTAT numbers with the flag E are estimates and are skipped: for Cambodia they are up to twice the national survey.
+A source that fails changes nothing. The result of the last check is on the admin page.
+
+---
+
+## 5. Which API Powers Each Feature (Quick Mapping)
 
 All external calls go through `DataEfClient` and `OpenMeteoClient` inside `features/weather/client/`. Features that only read PostgreSQL require **0 extra external API calls**.
 
