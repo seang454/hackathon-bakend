@@ -13,7 +13,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Keeps the names of all provinces, districts and communes in memory for an hour. Villages are looked up when needed. */
+/** Keeps the names of all provinces, districts, communes and villages in memory for an hour, about 10 MB. */
 @Component
 @RequiredArgsConstructor
 class PlaceDirectory {
@@ -27,27 +27,25 @@ class PlaceDirectory {
 
     private record Loaded(PlaceNames names, long at) {}
 
-    private volatile Loaded loaded;
+    private Loaded loaded;
 
     Found find(String question, String chosenCode) {
-        return names().find(question, chosenCode, this::villagesNamed);
+        return names().find(question, chosenCode);
     }
 
-    private PlaceNames names() {
-        Loaded current = loaded;
-        if (current != null && !current.names().isEmpty() && System.nanoTime() - current.at() < KEEP_NANOS) return current.names();
+    /** The place with this code, or null. */
+    LocationSearchResultDto place(String code) {
+        return names().place(code);
+    }
+
+    private synchronized PlaceNames names() {
+        if (loaded != null && !loaded.names().isEmpty() && System.nanoTime() - loaded.at() < KEEP_NANOS) return loaded.names();
         List<LocationSearchResultDto> all = new ArrayList<>();
         provinces.findAll().forEach(p -> all.add(new LocationSearchResultDto("province", p.getCode(), p.getCode(), p.getNameKh(), p.getNameEn(), p.getLat(), p.getLng())));
         districts.findAll().forEach(d -> all.add(new LocationSearchResultDto("district", d.getCode(), d.getProvinceCode(), d.getNameKh(), d.getNameEn(), d.getLat(), d.getLng())));
         communes.findAll().forEach(c -> all.add(new LocationSearchResultDto("commune", c.getCode(), c.getProvinceCode(), c.getNameKh(), c.getNameEn(), c.getLat(), c.getLng())));
+        all.addAll(villages.findAllPlaces());
         loaded = new Loaded(new PlaceNames(all), System.nanoTime());
         return loaded.names();
-    }
-
-    private List<LocationSearchResultDto> villagesNamed(List<String> names) {
-        if (names.isEmpty()) return List.of();
-        return villages.findByAnyName(names).stream()
-                .map(v -> new LocationSearchResultDto("village", v.getCode(), v.getProvinceCode(), v.getNameKh(), v.getNameEn(), v.getLat(), v.getLng()))
-                .toList();
     }
 }
