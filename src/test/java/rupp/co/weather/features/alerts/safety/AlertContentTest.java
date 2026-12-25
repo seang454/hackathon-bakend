@@ -115,6 +115,61 @@ class AlertContentTest {
         verify(gemini, times(4)).generateAnswer(any(), any());
     }
 
+    private static final String GOOD_EN = "The heat can make you tired faster than usual. Drink water often and rest in the shade.";
+    private static final String GOOD_KH = "កម្ដៅអាចធ្វើឱ្យអ្នកឆាប់អស់កម្លាំង។ សូមផឹកទឹកញឹកញាប់ និងសម្រាកក្នុងម្លប់។";
+    private final AlertEvidence heat = evidence("TEMP_C", 40.5, "°C", 0, AlertSeverity.HIGH, noon);
+    private final WeatherAlert hot = alert(heat, AlertType.PUBLIC_HAZARD, renderer.content(heat, AlertType.PUBLIC_HAZARD, 40., null));
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "It is 40 degrees outside.|unsupported_number",
+            "Drink ២ bottles of water.|unsupported_number",
+            "People in Battambang should rest.|wrong_location",
+            "Farmers near Takhmao should rest.|wrong_location",
+            "This is a HIGH alert.|wrong_severity",
+            "This heat is deadly.|exaggerated",
+            "We measured strong heat.|estimate_called_observation",
+            "MOWRAM asks you to rest.|unsupported_claim",
+            "It will get cooler tomorrow.|unsupported_claim",
+            "The rain will stop later.|unsupported_claim",
+            "Take paracetamol and rest.|unsupported_claim",
+            "Working in the field is safe.|unsupported_claim",
+            "Read more at https://example.test now.|markup"})
+    void anExplanationMayNotAddFacts(String text, String reason) {
+        assertEquals(Optional.of(reason), guardrail.rejectExplanation(text, GOOD_KH, hot));
+    }
+
+    @Test void theKhmerExplanationIsCheckedToo() {
+        assertEquals(Optional.empty(), guardrail.rejectExplanation(GOOD_EN, GOOD_KH, hot));
+        assertEquals(Optional.of("unsupported_number"), guardrail.rejectExplanation(GOOD_EN, "សីតុណ្ហភាព ៤០ អង្សា។", hot));
+        assertEquals(Optional.of("wrong_location"), guardrail.rejectExplanation(GOOD_EN, "អ្នកនៅបាត់ដំបងសូមសម្រាក។", hot));
+        assertEquals(Optional.of("unsupported_claim"), guardrail.rejectExplanation(GOOD_EN, "ថ្ងៃស្អែកនឹងត្រជាក់ជាងនេះ។", hot));
+        assertEquals(Optional.of("unsupported_claim"), guardrail.rejectExplanation(GOOD_EN, "សូមលេបថ្នាំ។", hot));
+        assertEquals(Optional.of("bad_khmer_field"), guardrail.rejectExplanation(GOOD_EN, null, hot));
+    }
+
+    @Test void onlyPublicAlertsAreExplainedAndTheFixedTextStaysTheSame() {
+        var gemini = mock(GeminiClient.class);
+        var properties = new AlertSafetyProperties();
+        var analyzer = new AlertContentAnalyzer(gemini, JSON, renderer, guardrail, properties);
+        when(gemini.isConfigured()).thenReturn(true);
+        assertFalse(analyzer.canExplain(AlertType.PUBLIC_HAZARD, "TEMP_C"), "off by default");
+        properties.setAiExplanationEnabled(true);
+        assertTrue(analyzer.canExplain(AlertType.PUBLIC_HAZARD, "TEMP_C"));
+        assertFalse(analyzer.canExplain(AlertType.PUBLIC_HAZARD, "FLOOD"));
+        for (AlertType personal : List.of(AlertType.PERSONAL_REMINDER, AlertType.PERSONAL_ADVISORY, AlertType.BRIEFING)) {
+            assertFalse(analyzer.canExplain(personal, "TEMP_C"));
+        }
+
+        String fixed = AlertMessageRenderer.plainText(hot, false);
+        assertFalse(fixed.contains("AI"));
+        hot.setExplanationEn(GOOD_EN);
+        hot.setExplanationKh(GOOD_KH);
+        String[] around = AlertMessageRenderer.plainText(hot, false).split("💡 ការពន្យល់ដោយ AI \\(អាចមានកំហុស\\)៖ " + GOOD_KH + "\n\n");
+        assertEquals(fixed, String.join("", around));
+        assertTrue(AlertMessageRenderer.html(hot, true).contains(GOOD_EN));
+    }
+
     static WeatherAlert alert(AlertEvidence e, AlertType type, Content c) {
         return WeatherAlert.builder().alertType(type.name()).metric(e.metric()).severity(e.severity().name()).locationCode(e.locationCode())
                 .locationNameEn(e.locationNameEn()).locationNameKh(e.locationNameKh()).provider(e.provider()).evidenceKind(e.kind().name())

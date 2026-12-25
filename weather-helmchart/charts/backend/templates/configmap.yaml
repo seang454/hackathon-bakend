@@ -31,6 +31,8 @@ data:
   ALERTS_FLOOD_ENABLED: {{ .Values.config.alertsFloodEnabled | default "false" | quote }}
   ALERTS_EMERGENCY_BYPASS_ENABLED: {{ .Values.config.alertsEmergencyBypassEnabled | default "false" | quote }}
   ALERTS_AI_CONTENT_ENABLED: {{ .Values.config.alertsAiContentEnabled | default "false" | quote }}
+  ALERTS_AI_EXPLANATION_ENABLED: {{ .Values.config.alertsAiExplanationEnabled | default "false" | quote }}
+  ALERTS_AI_EXPLANATION_DAILY_MAX: {{ .Values.config.alertsAiExplanationDailyMax | default "200" | quote }}
 
   TELEGRAM_ENABLED: {{ .Values.config.telegramEnabled | quote }}
   MAIL_ENABLED: {{ .Values.config.mailEnabled | quote }}

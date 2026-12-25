@@ -162,6 +162,9 @@ app:
       flood-enabled: ${ALERTS_FLOOD_ENABLED:false}
       emergency-bypass-enabled: ${ALERTS_EMERGENCY_BYPASS_ENABLED:false}
       ai-content-enabled: ${ALERTS_AI_CONTENT_ENABLED:false}
+      # A short AI explanation below public alerts, and how many may be requested per day for all users together.
+      ai-explanation-enabled: ${ALERTS_AI_EXPLANATION_ENABLED:false}
+      ai-explanation-daily-max: ${ALERTS_AI_EXPLANATION_DAILY_MAX:200}
 
   telegram:
     enabled: ${TELEGRAM_ENABLED:false}

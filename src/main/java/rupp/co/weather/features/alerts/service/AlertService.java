@@ -339,6 +339,7 @@ public class AlertService {
         CropName crop = target.crop() == null ? null : new CropName(target.crop().getNameEn(), target.crop().getNameKh());
         var text = analyzer.analyze(evidence, target.type(), signal.threshold(), crop, aiWorthwhile);
         WeatherAlert alert = build(signal, target, text);
+        alert.setExplain(analyzer.canExplain(target.type(), signal.metric()));
         Outcome outcome = lifecycle.raise(alert, recipients, target.cooldown(), evidence.referenceTime());
         log.info("alert_evaluated location={} metric={} type={} severity={} outcome={} recipients={}",
                 code, signal.metric(), target.type(), evidence.severity(), outcome, outcome == Outcome.NOTIFIED ? recipients.size() : 0);

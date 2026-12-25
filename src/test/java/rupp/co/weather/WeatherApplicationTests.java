@@ -638,6 +638,109 @@ class WeatherApplicationTests {
         assertEquals("EXPIRED", alertRows.findById(a.getId()).orElseThrow().getLifecycle());
     }
 
+    @Autowired rupp.co.weather.features.alerts.service.AlertExplainer explainer;
+    @Autowired rupp.co.weather.features.alerts.safety.AlertSafetyProperties alertSettings;
+    private static final String EXPLAINED = "{\"explanationEn\":\"Paths can be slippery. Walk slowly.\",\"explanationKh\":\"ផ្លូវអាចរអិល។ សូមដើរយឺតៗ។\"}";
+
+    private static WeatherAlert explained(String severity) {
+        WeatherAlert a = alert(severity);
+        a.setExplain(true);
+        return a;
+    }
+
+    private String explanationState() {
+        return db.queryForObject("SELECT explanation_state FROM weather_alerts ORDER BY id DESC LIMIT 1", String.class);
+    }
+
+    private void waitForExplanation() throws Exception {
+        for (int i = 0; i < 100 && List.of("PENDING", "ASKING").contains(explanationState()); i++) Thread.sleep(50);
+    }
+
+    @Test void oneAiExplanationIsSharedByEverybodyAndTheMessageWaitsForIt() throws Exception {
+        doReturn(Optional.empty()).when(policy).check(any(), any(), any());
+        when(telegram.sendMessage(any(), any())).thenReturn(true);
+        var ai = new java.util.concurrent.CountDownLatch(1);
+        when(gemini.generateAnswer(any(), any())).thenAnswer(call -> {
+            ai.await();
+            return EXPLAINED;
+        });
+        var subs = List.of(subscription("120404", 101), subscription("120404", 102), subscription("120404", 103));
+        lifecycle.raise(explained("MODERATE"), subs, COOLDOWN, OffsetDateTime.now());
+        explainer.explainPending();
+        notifications.drainDeliveries();
+        assertEquals(3, queued(), "the message waits while the AI writes");
+        ai.countDown();
+        waitForExplanation();
+        assertEquals("READY", explanationState());
+        notifications.drainDeliveries();
+        assertEquals(0, queued());
+        verify(telegram, times(3)).sendMessage(any(), org.mockito.ArgumentMatchers.contains("ផ្លូវអាចរអិល។ សូមដើរយឺតៗ។"));
+        verify(gemini, times(1)).generateAnswer(any(), any());
+
+        // A newer value keeps the text; another severity removes it.
+        lifecycle.raise(explained("MODERATE"), subs, COOLDOWN, OffsetDateTime.now());
+        assertEquals("Paths can be slippery. Walk slowly.", alertRows.findAll().getFirst().getExplanationEn());
+        lifecycle.raise(explained("ADVISORY"), subs, COOLDOWN, OffsetDateTime.now());
+        assertNull(alertRows.findAll().getFirst().getExplanationEn());
+        assertEquals("NONE", explanationState());
+    }
+
+    @Test void theAlertIsSentWithoutAnExplanationWhenTheAiCannotHelp() throws Exception {
+        doReturn(Optional.empty()).when(policy).check(any(), any(), any());
+        when(telegram.sendMessage(any(), any())).thenReturn(true);
+        long sub = subscription("120404", 101);
+        when(gemini.generateAnswer(any(), any())).thenReturn("{\"explanationEn\":\"Rain of 90 mm.\",\"explanationKh\":\"ភ្លៀង ៩០ មម។\"}")
+                .thenReturn("not json").thenThrow(new IllegalStateException("quota"));
+        for (int i = 0; i < 3; i++) {
+            lifecycle.raise(explained("HIGH"), List.of(sub), Duration.ZERO, OffsetDateTime.now());
+            explainer.explainPending();
+            waitForExplanation();
+            assertEquals("NONE", explanationState());
+            notifications.drainDeliveries();
+            assertEquals(0, queued());
+        }
+        // The AI never answers: the message goes out once the wait is over.
+        var never = new java.util.concurrent.CountDownLatch(1);
+        org.mockito.Mockito.reset(gemini);
+        when(gemini.generateAnswer(any(), any())).thenAnswer(call -> {
+            never.await();
+            return null;
+        });
+        lifecycle.raise(explained("HIGH"), List.of(sub), Duration.ZERO, OffsetDateTime.now());
+        explainer.explainPending();
+        notifications.drainDeliveries();
+        assertEquals(1, queued());
+        db.update("UPDATE weather_alerts SET explanation_due_at = now() - interval '1 second' WHERE explanation_state = 'ASKING'");
+        notifications.drainDeliveries();
+        assertEquals(0, queued());
+        never.countDown();
+        waitForExplanation();
+        verify(telegram, times(4)).sendMessage(any(), any());
+        verify(telegram, never()).sendMessage(any(), org.mockito.ArgumentMatchers.contains("💡"));
+    }
+
+    @Test void theDailyMaximumStopsAiRequestsButNotAlerts() throws Exception {
+        doReturn(Optional.empty()).when(policy).check(any(), any(), any());
+        when(telegram.sendMessage(any(), any())).thenReturn(true);
+        when(gemini.generateAnswer(any(), any())).thenReturn(EXPLAINED);
+        long sub = subscription("120404", 101);
+        int before = alertSettings.getAiExplanationDailyMax();
+        alertSettings.setAiExplanationDailyMax(1);
+        try {
+            for (String expected : List.of("READY", "NONE")) {
+                lifecycle.raise(explained("HIGH"), List.of(sub), Duration.ZERO, OffsetDateTime.now());
+                explainer.explainPending();
+                waitForExplanation();
+                assertEquals(expected, explanationState());
+                notifications.drainDeliveries();
+                assertEquals(0, queued());
+            }
+        } finally {
+            alertSettings.setAiExplanationDailyMax(before);
+        }
+        verify(gemini, times(1)).generateAnswer(any(), any());
+    }
+
     // 40
     @Test void deliveryLogSaysWhatReallyHappened() {
         long sub = subscription("120404", 101);

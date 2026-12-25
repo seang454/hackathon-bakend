@@ -55,6 +55,19 @@ Cooldowns: reminder, rain, gust 3 h; heat 4 h; UV, waves, flood, spraying 6 h; i
 | `ALERTS_FLOOD_ENABLED` | `false` | Needs validated rows in `flood_baselines` too. |
 | `ALERTS_EMERGENCY_BYPASS_ENABLED` | `false` | Lets a verified official Extreme warning break quiet hours. |
 | `ALERTS_AI_CONTENT_ENABLED` | `false` | Lets Gemini word paid farm advice. Public hazards always use fixed text. |
+| `ALERTS_AI_EXPLANATION_ENABLED` | `false` | Adds a short AI explanation below the fixed text of public alerts. |
+| `ALERTS_AI_EXPLANATION_DAILY_MAX` | `200` | AI requests for explanations per Cambodian day, for all users together. |
+
+## AI explanation
+
+Numbers decide whether an alert exists; the AI is asked only after an alert is saved and queued for sending. It is asked
+once per alert, for Khmer and English together, and the text is shared by everybody there. It never uses a user's own AI
+questions. Personal reminders, farm advice, briefings and floods are not explained.
+
+`AlertAiGuardrail.rejectExplanation` refuses any digit, link, other place, prediction, medicine, chemical, official claim or
+claim of safety. Pattern checks catch common mistakes, not every one, so the text always has its own "it can be wrong" label.
+Telegram and Email wait at most 45 seconds. A slow, failed or rejected answer, or a used-up daily maximum, means the fixed
+alert is sent alone. Search the logs for `alert_explanation_`.
 
 A `flood_baselines` row needs at least 20 years of record, a river segment within 3 km, a source, and the name of the
 person who validated it. Do not add a row to make alerts appear.
