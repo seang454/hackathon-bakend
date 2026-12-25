@@ -59,4 +59,8 @@ public class PaymentTransaction {
 
     @Column(name = "expires_at", nullable = false)
     private OffsetDateTime expiresAt;
+
+    /** When the server asks Bakong again. */
+    @Column(name = "next_check_at")
+    private OffsetDateTime nextCheckAt;
 }
