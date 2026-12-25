@@ -1,6 +1,7 @@
 package rupp.co.weather.features.apiaccess;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -15,8 +16,10 @@ import java.time.OffsetDateTime;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /** Secret keys that let a customer's own system read weather data, for as long as the plan with API access runs. */
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class ApiKeyService {
@@ -38,6 +41,10 @@ public class ApiKeyService {
 
     public record OverviewDto(boolean allowed, int dailyLimit, int usedToday, int maxKeys, List<KeyDto> keys) {}
 
+    /** One account with keys, as an administrator sees it. */
+    public record CustomerDto(long userId, String fullName, String contact, boolean allowed, int dailyLimit,
+                              int usedToday, long usedLast30Days, List<KeyDto> keys) {}
+
     /** The only time the full key leaves the server. */
     public record NewKeyDto(long id, String name, String key) {}
 
@@ -48,11 +55,8 @@ public class ApiKeyService {
         Integer limit = planLimit(userId);
         int used = jdbc.queryForList("SELECT requests FROM api_usage WHERE user_id = ? AND day = " + TODAY, Integer.class, userId)
                 .stream().findFirst().orElse(0);
-        var keys = jdbc.query("""
-                SELECT id, name, key_prefix, created_at, last_used_at FROM api_keys
-                WHERE user_id = ? AND revoked_at IS NULL ORDER BY id
-                """, (rs, i) -> new KeyDto(rs.getLong("id"), rs.getString("name"), rs.getString("key_prefix"),
-                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("last_used_at", OffsetDateTime.class)), userId);
+        var keys = jdbc.query("SELECT * FROM api_keys WHERE user_id = ? AND revoked_at IS NULL ORDER BY id",
+                (rs, i) -> keyOf(rs), userId);
         return new OverviewDto(limit != null, limit == null ? 0 : limit, used, MAX_KEYS, keys);
     }
 
@@ -80,6 +84,38 @@ public class ApiKeyService {
         if (jdbc.update("UPDATE api_keys SET revoked_at = now() WHERE id = ? AND user_id = ? AND revoked_at IS NULL", keyId, userId) == 0) {
             throw ApiException.notFound("Key not found");
         }
+    }
+
+    public void revokeAsAdmin(Long adminId, long keyId) {
+        if (jdbc.update("UPDATE api_keys SET revoked_at = now() WHERE id = ? AND revoked_at IS NULL", keyId) == 0) {
+            throw ApiException.notFound("Key not found");
+        }
+        log.info("Administrator {} cancelled API key {}", adminId, keyId);
+    }
+
+    /** The 200 busiest accounts that have a working or paused key. */
+    public List<CustomerDto> customers() {
+        var keys = jdbc.query("SELECT * FROM api_keys WHERE revoked_at IS NULL ORDER BY id",
+                        (rs, i) -> java.util.Map.entry(rs.getLong("user_id"), keyOf(rs))).stream()
+                .collect(Collectors.groupingBy(java.util.Map.Entry::getKey,
+                        Collectors.mapping(java.util.Map.Entry::getValue, Collectors.toList())));
+        return jdbc.query("""
+                SELECT u.id, u.full_name, coalesce(u.email, u.phone) AS contact, %s AS daily_limit,
+                       coalesce((SELECT a.requests FROM api_usage a WHERE a.user_id = u.id AND a.day = %s), 0) AS today,
+                       coalesce((SELECT sum(a.requests) FROM api_usage a WHERE a.user_id = u.id AND a.day > %s - 30), 0) AS month
+                FROM users u WHERE EXISTS (SELECT 1 FROM api_keys k WHERE k.user_id = u.id AND k.revoked_at IS NULL)
+                ORDER BY today DESC, month DESC, u.id LIMIT 200
+                """.formatted(PLAN_LIMIT, TODAY, TODAY), (rs, i) -> {
+            Integer limit = rs.getObject("daily_limit", Integer.class);
+            long id = rs.getLong("id");
+            return new CustomerDto(id, rs.getString("full_name"), rs.getString("contact"), limit != null, limit == null ? 0 : limit,
+                    rs.getInt("today"), rs.getLong("month"), keys.getOrDefault(id, List.of()));
+        });
+    }
+
+    private static KeyDto keyOf(java.sql.ResultSet rs) throws java.sql.SQLException {
+        return new KeyDto(rs.getLong("id"), rs.getString("name"), rs.getString("key_prefix"),
+                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("last_used_at", OffsetDateTime.class));
     }
 
     /** Null when the key is unknown or deleted. */

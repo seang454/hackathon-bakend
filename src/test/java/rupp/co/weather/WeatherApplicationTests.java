@@ -732,6 +732,65 @@ class WeatherApplicationTests {
         assertEquals(60, apiKeys.overview(id).usedToday(), "a refused request is not counted");
     }
 
+    private org.springframework.mock.web.MockHttpServletResponse asUser(String token, String method, String path) throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(web)
+                .addFilters(web.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        var request = org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .request(org.springframework.http.HttpMethod.valueOf(method), java.net.URI.create(path));
+        if (token != null) request.header("Authorization", "Bearer " + token);
+        return mvc.perform(request).andReturn().getResponse();
+    }
+
+    @Test void onlyAnAdministratorSeesAccountsAndCanCancelAnyKey() throws Exception {
+        String email = email();
+        var person = register(email, "a-good-password");
+        long id = person.userId();
+        db.update("UPDATE users SET telegram_chat_id=?, full_name='Sok 100% Dara' WHERE id=?", "tg" + id, id);
+        businessPlan(id, "1 day");
+        payment(id, "admin-" + id, "PAID", "-1 day", "1 day", null);
+        var made = apiKeys.create(id, "Leaked");
+        assertEquals(200, open("/api/v1/open/provinces", made.key()).getStatus());
+        var boss = register(email(), "a-good-password");
+
+        for (String path : List.of("users", "payments", "api-customers")) {
+            assertEquals(403, asUser(null, "GET", "/api/v1/admin/" + path).getStatus());
+            assertEquals(403, asUser(boss.token(), "GET", "/api/v1/admin/" + path).getStatus(), path);
+        }
+        assertEquals(403, asUser(boss.token(), "DELETE", "/api/v1/admin/api-keys/" + made.id()).getStatus());
+        assertEquals(200, open("/api/v1/open/provinces", made.key()).getStatus());
+
+        db.update("UPDATE users SET role='ROLE_ADMIN' WHERE id=?", boss.userId());
+        String users = asUser(boss.token(), "GET", "/api/v1/admin/users?q=" + email).getContentAsString();
+        assertTrue(users.contains("\"total\":1") && users.contains("BUSINESS") && users.contains("\"telegramLinked\":true"), users);
+        String payments = asUser(boss.token(), "GET", "/api/v1/admin/payments?status=paid").getContentAsString();
+        assertTrue(payments.contains(email), payments);
+        String customers = asUser(boss.token(), "GET", "/api/v1/admin/api-customers").getContentAsString();
+        assertTrue(customers.contains(email) && customers.contains("Leaked"), customers);
+        for (String answer : List.of(users, payments, customers)) {
+            for (String secret : List.of(made.key(), "tg" + id, "$2a$", "hash", "admin-" + id)) assertFalse(answer.contains(secret), secret);
+        }
+
+        assertEquals(204, asUser(boss.token(), "DELETE", "/api/v1/admin/api-keys/" + made.id()).getStatus());
+        assertEquals(404, asUser(boss.token(), "DELETE", "/api/v1/admin/api-keys/" + made.id()).getStatus());
+        assertEquals(401, open("/api/v1/open/provinces", made.key()).getStatus());
+        assertFalse(asUser(boss.token(), "GET", "/api/v1/admin/api-customers").getContentAsString().contains(email));
+    }
+
+    @Test void adminSearchTreatsSpecialCharactersAsTextAndPages(@Autowired rupp.co.weather.features.admin.service.AdminAccountsService admin) {
+        String mark = "Mark" + UUID.randomUUID().toString().substring(0, 8);
+        for (int i = 0; i < 21; i++) {
+            long id = register(email(), "a-good-password").userId();
+            db.update("UPDATE users SET full_name=? WHERE id=?", mark + (i == 0 ? "_a%b" : "xaxb"), id);
+        }
+        assertEquals(21, admin.users(mark.toLowerCase(), 0).total());
+        assertEquals(20, admin.users(mark, 0).items().size());
+        assertEquals(1, admin.users(mark, 1).items().size());
+        assertEquals(1, admin.users(mark + "_a%b", 0).total());
+        assertEquals(0, admin.users(mark, Integer.MAX_VALUE).items().size());
+        assertEquals(20, admin.users(mark, -5).items().size());
+        assertThrows(ApiException.class, () -> admin.payments("OTHER", 0));
+    }
+
     @Test void businessStaysOffSale(@Autowired BillingService billing) {
         assertTrue(billing.listPlans().stream().noneMatch(p -> "BUSINESS".equals(p.getCode())));
     }
