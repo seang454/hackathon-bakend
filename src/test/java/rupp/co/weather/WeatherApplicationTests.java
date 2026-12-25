@@ -1265,6 +1265,38 @@ class WeatherApplicationTests {
         }
     }
 
+    @Test void theAiGetsTheAskedPlaceItsForecastAndTheLanguage(@Autowired AiAdvisorService advisor) {
+        when(gemini.isConfigured()).thenReturn(true);
+        when(gemini.streamAnswer(anyString(), anyString(), any(), any(), any(), any())).thenReturn("A test answer");
+        db.update("INSERT INTO provinces(code,name_kh,name_en,weather_api_province,lat,lng) VALUES ('02','បាត់ដំបង','Battambang','Battambang',13.09,103.19),"
+                + "('12','ភ្នំពេញ','Phnom Penh','Phnom Penh',11.55,104.92) ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO forecast_snapshots(location_code,lat,lng,payload_json,fetched_at) VALUES ('02',13.09,103.19,?,now()) "
+                + "ON CONFLICT (location_code) DO UPDATE SET payload_json=EXCLUDED.payload_json, fetched_at=now()",
+                rupp.co.weather.features.alerts.safety.Fixtures.dryDay().toString());
+        var prompt = org.mockito.ArgumentCaptor.forClass(String.class);
+
+        var answer = advisor.ask("12", null, "Which days may have rain in Battambang?", "User: សួស្តី", null, null, "192.0.2.90");
+        assertEquals("02", answer.locationCode(), "the place in the question comes before the one selected on the page");
+        advisor.ask("12", null, "តើថ្ងៃនេះអាកាសធាតុយ៉ាងណា?", null, null, null, "192.0.2.90");
+        verify(gemini, times(2)).streamAnswer(anyString(), prompt.capture(), any(), any(), any(), any());
+        String first = prompt.getAllValues().getFirst();
+        assertTrue(first.contains("\"dailyForecast\":[{\"date\"") && first.contains("\"rainMm\":0.0") && first.contains("\"nextHours\":[{\"time\""));
+        assertFalse(first.contains("Phnom Penh"));
+        assertTrue(first.strip().endsWith("even if the data above is in Khmer.") && first.contains("ANSWER LANGUAGE: English"));
+        String second = prompt.getAllValues().getLast();
+        assertTrue(second.contains("ANSWER LANGUAGE: Khmer") && second.contains("Phnom Penh"));
+
+        db.update("INSERT INTO districts(code,province_code,name_kh,name_en,lat,lng) VALUES ('0202','02','ថ្មគោល','Thma Koul',13.2,103.0) ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO communes(code,province_code,district_code,name_kh,name_en,lat,lng) VALUES ('020203','02','0202','អូរតាគី','Ou Ta Ki',13.2,103.0) ON CONFLICT DO NOTHING");
+        db.update("INSERT INTO villages(code,province_code,district_code,commune_code,name_kh,name_en,lat,lng) VALUES ('02020399','02','0202','020203','សាកល្បងមួយ','Sakalbang One',13.2,103.0)");
+        try {
+            assertEquals("02020399", advisor.ask("12", null, "ភូមិសាកល្បងមួយ ខេត្តបាត់ដំបង មានភ្លៀងទេ?", null, null, null, "192.0.2.90").locationCode());
+            assertEquals("02020399", advisor.ask("12", null, "Will it rain in Sakalbang One village?", null, null, null, "192.0.2.91").locationCode());
+        } finally {
+            db.update("DELETE FROM villages WHERE code='02020399'");
+        }
+    }
+
     @Test void anUnansweredQuestionIsNotSavedOrCounted(@Autowired AiAdvisorService advisor) {
         var answer = advisor.ask(null, null, "How do I use this website?", "User: hello", null, null, "192.0.2.77");
         assertEquals("rule-based-fallback", answer.modelUsed());

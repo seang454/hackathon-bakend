@@ -23,7 +23,6 @@ import rupp.co.weather.features.alerts.service.AlertService;
 import rupp.co.weather.features.billing.domain.SubscriptionPlan;
 import rupp.co.weather.features.billing.service.BillingService;
 import rupp.co.weather.features.location.dto.LocationSearchResultDto;
-import rupp.co.weather.features.location.dto.ProvinceDto;
 import rupp.co.weather.features.location.service.LocationService;
 import rupp.co.weather.features.weather.dto.CurrentWeatherDto;
 import rupp.co.weather.features.weather.service.WeatherService;
@@ -59,10 +58,13 @@ public class AiAdvisorService {
             explain the gap and do not infer a safe activity window or low flood risk.
             SCOPE (STRICT): Only answer questions related to Cambodia weather, forecasts, climate, air quality (AQI), UV/heat health, flood/marine safety, agriculture/crops/soil/irrigation/spraying/drying, crop/leaf/field photo diagnosis, uploaded PDF knowledge base documents, or how to use this platform (maps, Telegram/Email alerts, saved farm plots, and FREE / PRO_FARM $2.99/mo plans via Bakong KHQR).
             OFF-TOPIC REFUSAL: If the user asks about unrelated topics (e.g., coding, politics, entertainment, general homework, or unrelated personal chat), politely decline in the user's language (Khmer or English) and invite them to ask about Cambodia weather, farming, or platform features instead.
-            Reply strictly in the same language as <user_question> (English if the question is in English, Khmer if the question is in Khmer — do not switch languages just because the JSON contains Khmer/English place names).
+            LANGUAGE: Write the whole answer in the language named in ANSWER LANGUAGE at the end, whatever language the JSON, the excerpts or the earlier messages use. Use the place names of that language.
             When replying in Khmer, use pure, natural Cambodian Khmer Unicode with accurate spelling and valid diacritic/vowel order (e.g., ពពក for clouds, ស្ងប់ for calm, ស្អាប់ for humid/stuffy, លាងជម្រះ for wash away) — never produce broken Khmer combining marks (no invalid ំ/់/័ stacking that renders dotted circles ◌) and never mix Thai, Lao, or other non-Khmer scripts.
             Format numbers and units in clean plain text (e.g., 3.5 t/ha, ET0 6.05 mm, 2.10 kPa) — never use LaTeX math syntax ($...$).
             Base your weather, AQI, UV, flood, marine, and farming advice strictly on the LIVE CONTEXT JSON, KNOWLEDGE BASE EXCERPTS, and any attached photo (never invent weather measurements).
+            PLACES: "places" in the LIVE CONTEXT JSON holds the places this question is about, each with its own data. Answer for exactly these places and name them. When there are several, compare them. The user may ask about any place in Cambodia, not only the one selected on the website.
+            If "placeNotClear" is present, several places share that name: list them with their districts and provinces and ask which one is meant, before giving any local weather. If the question names a place that is not in "places", say that you could not find it, say which place your data is for, and ask for its commune and province.
+            FORECAST: Answer questions about days, rain and wind from "dailyForecast" (7 days, today first) and "nextHours", and name the days with their dates. If they are missing, say that the forecast is not available now. A forecast can change; do not promise it.
             DYNAMIC CLARIFICATION: If LIVE CONTEXT JSON shows "locationSpecified": false and the user asks about live local weather, rain, AQI, UV, flood, marine, or farm spraying/irrigation without naming a province, politely ask which Cambodian province or city they want to check (e.g., Phnom Penh, Battambang, Siem Reap, Kampot, Preah Sihanouk) instead of guessing. If their question is about general Cambodia research in KNOWLEDGE BASE EXCERPTS, an uploaded photo, or how to use this platform, answer it directly.
             When analyzing an attached crop/leaf/field photo, identify visible signs of disease, pests, nutrient deficiency, drought/heat stress, or waterlogging, state confidence/limitations honestly, and combine field-care advice with any available live spray windows and weather forecast.
             CHEMICALS: Never state a dose, mixing rate or concentration for a pesticide, herbicide, fungicide or other farm chemical. Say to follow the product label and ask a local agriculture officer.
@@ -89,6 +91,9 @@ public class AiAdvisorService {
     private final AiConversationRepository conversationRepository;
     private final ObjectMapper objectMapper;
 
+    /** A longer message is a question of its own, not a reply to "which one do you mean?". */
+    private static final int SHORT_REPLY = 60;
+    private final PlaceDirectory placeDirectory;
     private final AdvisorQuota quota;
     private final java.util.concurrent.ScheduledExecutorService deadlines =
             java.util.concurrent.Executors.newSingleThreadScheduledExecutor(Thread.ofVirtual().factory());
@@ -187,7 +192,68 @@ public class AiAdvisorService {
 
     private static String chatPart(String history, String question) {
         String earlier = history == null ? "" : "\n\n<earlier_messages>\n" + history + "\n</earlier_messages>";
-        return earlier + "\n\n<user_question>\n" + question.trim() + "\n</user_question>";
+        return earlier + "\n\n<user_question>\n" + question.trim() + "\n</user_question>"
+                + (answersInKhmer(question) ? "\n\nANSWER LANGUAGE: Khmer. Write every sentence and heading in Khmer."
+                : "\n\nANSWER LANGUAGE: English. Write every sentence and heading in English, even if the data above is in Khmer.");
+    }
+
+    /** The language asked for, otherwise the one most of the question is written in. "Price of ស្រូវ today?" is English. */
+    static boolean answersInKhmer(String question) {
+        String q = question.toLowerCase(java.util.Locale.ROOT);
+        if (q.matches("(?s).*\\b(?:in|to) khmer\\b.*") || q.contains("ជាភាសាខ្មែរ")) return true;
+        if (q.matches("(?s).*\\b(?:in|to) english\\b.*") || q.contains("ភាសាអង់គ្លេស")) return false;
+        long khmer = q.codePoints().filter(c -> c >= 0x1780 && c <= 0x17FF).count();
+        long latin = q.codePoints().filter(c -> c >= 'a' && c <= 'z').count();
+        return khmer > latin;
+    }
+
+    private PlaceNames.Found findPlaces(String question, String history, String chosenCode) {
+        PlaceNames.Found found = placeDirectory.find(question, chosenCode);
+        String before = lastUserMessage(history);
+        if (before == null || question.length() > SHORT_REPLY) return found;
+        // "Kandal" as the reply to "which Kokir do you mean?" is about Kokir in Kandal, not the whole province.
+        if (placeDirectory.find(before, chosenCode).unclear().isEmpty()) return found;
+        PlaceNames.Found both = placeDirectory.find(joinReply(before, question), chosenCode);
+        return both.unclear().isEmpty() && !both.places().isEmpty() ? both : found;
+    }
+
+    /** "in" before the reply, because a short name such as "Memut" only counts as a place after such a word. */
+    static String joinReply(String before, String reply) {
+        String answer = reply.strip();
+        boolean khmer = !answer.isEmpty() && answer.charAt(0) >= '\u1780' && answer.charAt(0) <= '\u17FF';
+        return before + (khmer ? "\nនៅ" : "\nin ") + answer;
+    }
+
+    static String lastUserMessage(String history) {
+        int at = history == null ? -1 : ("\n" + history).lastIndexOf("\nUser: ");
+        if (at < 0) return null;
+        String message = history.substring(at + 6);
+        int end = message.indexOf("\nAssistant: ");
+        return (end < 0 ? message : message.substring(0, end)).strip();
+    }
+
+    /** What a question is about. A place named in the question comes before the one selected on the website. */
+    private record Subject(List<LocationSearchResultDto> places, List<LocationSearchResultDto> unclear, String cropCode) {
+        LocationSearchResultDto first() {
+            return places.isEmpty() ? null : places.getFirst();
+        }
+
+        String nameEn() {
+            return places.isEmpty() ? "Cambodia" : places.stream().map(LocationSearchResultDto::nameEn).collect(java.util.stream.Collectors.joining(", "));
+        }
+
+        String nameKh() {
+            return places.isEmpty() ? "កម្ពុជា" : places.stream().map(p -> p.nameKh() == null ? p.nameEn() : p.nameKh()).collect(java.util.stream.Collectors.joining(", "));
+        }
+    }
+
+    private Subject subject(String chosenCode, String crop, String question, String history) {
+        PlaceNames.Found found = safeGet(() -> findPlaces(question, history, chosenCode));
+        if (found == null) found = new PlaceNames.Found(List.of(), List.of(), question);
+        List<LocationSearchResultDto> places = found.places();
+        if (places.isEmpty() && found.unclear().isEmpty() && chosenCode != null) places = List.of(locationService.getByCode(chosenCode));
+        // Without the place names, because the commune ស្វាយជ្រំ is not about mangoes (ស្វាយ).
+        return new Subject(places, found.unclear(), resolveCropCode(crop, found.rest()));
     }
 
     private AiAskResponseDto askInternal(
@@ -208,8 +274,9 @@ public class AiAdvisorService {
             CropPhoto photo = CropPhoto.shrink(uploadedBytes, uploadedMimeType);
             byte[] imageBytes = photo.bytes();
             String imageMimeType = photo.mimeType();
-            LocationSearchResultDto loc = resolveLocation(locationCode, question);
-            String cropCode = resolveCropCode(crop, question);
+            Subject subject = subject(locationCode, crop, question, history);
+            LocationSearchResultDto loc = subject.first();
+            String cropCode = subject.cropCode();
 
             CurrentWeatherDto current = loc != null ? safeGet(() -> weatherService.getCurrentWeather(loc.code())) : null;
             FarmingAdvisoryDto advisory = (loc != null && cropCode != null)
@@ -217,7 +284,7 @@ public class AiAdvisorService {
                     : null;
             FloodRiskDto flood = loc != null ? safeGet(() -> alertService.getFloodRisk(loc.code())) : null;
 
-            Map<String, Object> context = buildLiveContext(loc, current, advisory, flood);
+            Map<String, Object> context = buildLiveContext(subject, current, advisory, flood);
 
             String answer = null;
             String modelUsed = NO_AI;
@@ -258,7 +325,7 @@ public class AiAdvisorService {
             }
 
             boolean answered = answer != null && !answer.isBlank();
-            if (!answered) answer = buildFallbackAnswer(isKhmer(question), loc, current, advisory, flood);
+            if (!answered) answer = buildFallbackAnswer(answersInKhmer(question), loc, current, advisory, flood);
 
             OffsetDateTime now = OffsetDateTime.now();
             String savedQuestion = (imageBytes != null ? "[Image] " : "") + question.trim();
@@ -277,8 +344,8 @@ public class AiAdvisorService {
             completed = answered;
             return new AiAskResponseDto(
                     loc != null ? loc.code() : null,
-                    loc != null ? loc.nameEn() : "Cambodia",
-                    loc != null ? loc.nameKh() : "កម្ពុជា",
+                    subject.nameEn(),
+                    subject.nameKh(),
                     cropCode,
                     savedQuestion,
                     answer,
@@ -315,8 +382,9 @@ public class AiAdvisorService {
     ) {
         SubscriptionPlan plan = billingService.getEffectivePlan(userId);
         String clientKey = userId != null ? ("user:" + userId) : ("ip:" + clientIp);
-        String cropCode = resolveCropCode(crop, question);
-        LocationSearchResultDto loc = resolveLocation(locationCode, question);
+        Subject subject = subject(locationCode, crop, question, history);
+        LocationSearchResultDto loc = subject.first();
+        String cropCode = subject.cropCode();
         var reservation = quota.reserve(clientKey, plan.getAiDailyLimit());
         CropPhoto photo;
         try {
@@ -350,7 +418,7 @@ public class AiAdvisorService {
                         : null;
                 FloodRiskDto flood = loc != null ? safeGet(() -> alertService.getFloodRisk(loc.code())) : null;
 
-                Map<String, Object> context = buildLiveContext(loc, current, advisory, flood);
+                Map<String, Object> context = buildLiveContext(subject, current, advisory, flood);
 
                 List<Document> ragDocs = knowledgeIngestionService.searchRelevantChunks(buildRagQuery(question, cropCode, loc));
                 List<String> citedSources = ragDocs.stream()
@@ -364,8 +432,8 @@ public class AiAdvisorService {
 
                 Map<String, Object> metaPayload = new LinkedHashMap<>();
                 metaPayload.put("locationCode", loc != null ? loc.code() : null);
-                metaPayload.put("locationNameEn", loc != null ? loc.nameEn() : "Cambodia");
-                metaPayload.put("locationNameKh", loc != null && loc.nameKh() != null ? loc.nameKh() : "កម្ពុជា");
+                metaPayload.put("locationNameEn", subject.nameEn());
+                metaPayload.put("locationNameKh", subject.nameKh());
                 metaPayload.put("cropCode", cropCode);
                 metaPayload.put("modelUsed", expectedModel);
                 metaPayload.put("sources", citedSources);
@@ -420,7 +488,7 @@ public class AiAdvisorService {
                 control.check();
                 boolean answered = emittedAnyChunk.get();
                 if (!answered) {
-                    String fallback = buildFallbackAnswer(isKhmer(question), loc, current, advisory, flood);
+                    String fallback = buildFallbackAnswer(answersInKhmer(question), loc, current, advisory, flood);
                     fullAnswer.append(fallback);
                     sendSseEvent(emitter, clientDisconnected, "chunk", Map.of("text", fallback));
                 }
@@ -541,58 +609,6 @@ public class AiAdvisorService {
         return sb.toString().trim();
     }
 
-    private static boolean isKhmer(String text) {
-        return text.codePoints().anyMatch(c -> c >= 0x1780 && c <= 0x17FF);
-    }
-
-    private LocationSearchResultDto resolveLocation(String explicitCode, String question) {
-        if (explicitCode != null && !explicitCode.isBlank()) {
-            return locationService.getByCode(explicitCode);
-        }
-        if (question == null || question.isBlank()) {
-            return null;
-        }
-        String qLower = question.toLowerCase();
-        List<ProvinceDto> provinces = safeGet(locationService::getAllProvinces);
-        if (provinces == null) {
-            return null;
-        }
-        for (ProvinceDto p : provinces) {
-            if (matchesProvince(qLower, question, p)) {
-                return new LocationSearchResultDto(
-                        "province", p.code(), p.code(), p.nameKh(), p.nameEn(), p.lat(), p.lng()
-                );
-            }
-        }
-        return null;
-    }
-
-    private boolean matchesProvince(String qLower, String qRaw, ProvinceDto p) {
-        if (p.nameEn() != null && !p.nameEn().isBlank()) {
-            String en = p.nameEn().toLowerCase().trim();
-            if (qLower.contains(en)) {
-                return true;
-            }
-            if (en.equals("preah sihanouk") && (qLower.contains("sihanoukville") || qLower.contains("sihanouk"))) {
-                return true;
-            }
-            if (en.equals("sihanoukville") && qLower.contains("preah sihanouk")) {
-                return true;
-            }
-        }
-        if (p.nameKh() != null && !p.nameKh().isBlank()) {
-            String kh = p.nameKh().trim();
-            if (qRaw.contains(kh)) {
-                return true;
-            }
-            String stripped = kh.replace("រាជធានី", "").replace("ខេត្ត", "").trim();
-            if (stripped.length() >= 2 && qRaw.contains(stripped)) {
-                return true;
-            }
-        }
-        return false;
-    }
-
     private String resolveCropCode(String explicitCrop, String question) {
         if (explicitCrop != null && !explicitCrop.isBlank()) {
             String normalized = explicitCrop.trim().toUpperCase(java.util.Locale.ROOT);
@@ -604,18 +620,54 @@ public class AiAdvisorService {
     }
 
     private Map<String, Object> buildLiveContext(
-            LocationSearchResultDto loc,
+            Subject subject,
             CurrentWeatherDto current,
             FarmingAdvisoryDto advisory,
             FloodRiskDto flood
     ) {
         Map<String, Object> context = new LinkedHashMap<>();
-        context.put("locationSpecified", loc != null);
-        if (loc != null) context.put("location", loc);
-        if (current != null && !current.stale()) context.put("currentWeather", current);
+        context.put("locationSpecified", !subject.places().isEmpty());
+        List<Map<String, Object>> places = new java.util.ArrayList<>();
+        for (LocationSearchResultDto place : subject.places()) {
+            boolean first = places.isEmpty();
+            Map<String, Object> about = new LinkedHashMap<>(placeLabel(place));
+            CurrentWeatherDto now = first ? current : safeGet(() -> weatherService.getCurrentWeather(place.code()));
+            if (now != null && !now.stale()) about.put("currentWeather", now);
+            var forecast = safeGet(() -> weatherService.getForecast(place.code()));
+            if (forecast != null && !forecast.stale()) {
+                about.put("forecastSource", forecast.source() + " weather model, an estimate");
+                about.put("dailyForecast", ForecastSummary.days(forecast.forecast()));
+                if (first) about.put("nextHours", ForecastSummary.hours(forecast.forecast()));
+            }
+            places.add(about);
+        }
+        if (!places.isEmpty()) context.put("places", places);
+        if (!subject.unclear().isEmpty()) context.put("placeNotClear", subject.unclear().stream().map(this::placeLabel).toList());
         if (advisory != null) context.put("farmingAdvisory", advisory);
         if (flood != null) context.put("floodRisk", flood);
         return context;
+    }
+
+    private Map<String, Object> placeLabel(LocationSearchResultDto place) {
+        Map<String, Object> label = new LinkedHashMap<>();
+        label.put("level", place.level());
+        label.put("nameEn", place.nameEn());
+        label.put("nameKh", place.nameKh());
+        if (place.code().length() > 4) {
+            LocationSearchResultDto district = safeGet(() -> locationService.getByCode(place.code().substring(0, 4)));
+            if (district != null) {
+                label.put("districtEn", district.nameEn());
+                label.put("districtKh", district.nameKh());
+            }
+        }
+        if (!"province".equals(place.level())) {
+            LocationSearchResultDto province = safeGet(() -> locationService.getByCode(place.provinceCode()));
+            if (province != null) {
+                label.put("provinceEn", province.nameEn());
+                label.put("provinceKh", province.nameKh());
+            }
+        }
+        return label;
     }
 
     private String buildRagQuery(String question, String cropCode, LocationSearchResultDto loc) {
