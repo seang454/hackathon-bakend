@@ -800,7 +800,7 @@ class WeatherApplicationTests {
         db.update("INSERT INTO user_subscriptions(user_id,plan_code,status,starts_at,expires_at,created_at) "
                 + "VALUES (?,'PRO_FARM','ACTIVE',now(),now()+interval '90 days',now())", id);
         String code = "business-" + id;
-        when(bakong.generateKhqr(eq(10.0), eq("USD"), anyString())).thenReturn("qr-" + code);
+        when(bakong.generateKhqr(eq(10.0), eq("USD"), anyString(), any(), any())).thenReturn("qr-" + code);
         when(bakong.md5Hex("qr-" + code)).thenReturn(code);
         assertEquals(10.0, billing.createKhqrCheckout(id, new rupp.co.weather.features.billing.dto.CheckoutRequestDto("BUSINESS")).amount());
         assertEquals(403, assertThrows(ApiException.class, () -> apiKeys.create(id, "Too early")).getStatus().value());

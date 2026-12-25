@@ -11,6 +11,7 @@ import tools.jackson.databind.JsonNode;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 
@@ -26,7 +27,11 @@ public class BakongClient {
     private final RestClient externalRestClient;
     private final BakongProperties properties;
 
-    public String generateKhqr(double amount, String currency, String billNumber) {
+    /**
+     * Field 99 holds the creation and end time in milliseconds. Bakong's own SDK (bakong-khqr 1.0.20) refuses a QR
+     * that has an amount but no end time.
+     */
+    public String generateKhqr(double amount, String currency, String billNumber, Instant createdAt, Instant qrExpiresAt) {
         String accountId = (properties.getAccountId() == null || properties.getAccountId().isBlank())
                 ? "demo_merchant@aclb" : properties.getAccountId().trim();
         String currencyCode = "KHR".equalsIgnoreCase(currency) ? "116" : "840";
@@ -48,6 +53,7 @@ public class BakongClient {
                 tlv("59", trimMax(properties.getMerchantName(), 25)) +
                 tlv("60", trimMax(properties.getMerchantCity(), 15)) +
                 tlv("62", additionalData) +
+                tlv("99", tlv("00", String.valueOf(createdAt.toEpochMilli())) + tlv("01", String.valueOf(qrExpiresAt.toEpochMilli()))) +
                 "6304";
 
         return payloadWithoutCrc + crc16Ccitt(payloadWithoutCrc);

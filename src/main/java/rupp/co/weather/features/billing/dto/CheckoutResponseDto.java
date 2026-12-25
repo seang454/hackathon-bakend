@@ -12,6 +12,9 @@ public record CheckoutResponseDto(
         String status,
         String bakongMode,
         long pollIntervalMs,
-        OffsetDateTime expiresAt
+        /** Until when the server keeps this payment open and checks it. */
+        OffsetDateTime expiresAt,
+        /** Until when a banking app accepts the QR code. */
+        OffsetDateTime qrExpiresAt
 ) {
 }

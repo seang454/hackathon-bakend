@@ -93,10 +93,10 @@ public class BillingService {
         double baseUsd = bakongProperties.isTestMode() ? bakongProperties.getTestPrice() : plan.getPriceUsd();
         double amount = "KHR".equalsIgnoreCase(currency) ? Math.round(baseUsd * 4100.0) : baseUsd;
 
-        String khqr = bakongClient.generateKhqr(amount, currency, billNumber);
+        OffsetDateTime now = OffsetDateTime.now();
+        String khqr = bakongClient.generateKhqr(amount, currency, billNumber, now.toInstant(), qrEnd(now).toInstant());
         String md5 = bakongClient.md5Hex(khqr);
 
-        OffsetDateTime now = OffsetDateTime.now();
         int windowMinutes = bakongProperties.getPaymentPendingWindowMinutes() > 0
                 ? bakongProperties.getPaymentPendingWindowMinutes()
                 : bakongProperties.getQrExpirationMinutes();
@@ -134,8 +134,13 @@ public class BillingService {
                 tx.getStatus(),
                 bakongProperties.isProxyMode() ? "proxy" : "direct",
                 bakongProperties.getPollIntervalMs(),
-                tx.getExpiresAt()
+                tx.getExpiresAt(),
+                qrEnd(tx.getCreatedAt())
         );
+    }
+
+    private OffsetDateTime qrEnd(OffsetDateTime createdAt) {
+        return createdAt.plusMinutes(Math.max(1, bakongProperties.getQrExpirationMinutes()));
     }
 
     public PaymentStatusDto verifyPayment(Long userId, String md5) {
@@ -151,7 +156,7 @@ public class BillingService {
         return checkWithBakong(tx);
     }
 
-    /** Also used for EXPIRED payments: the QR code has no end time of its own, so it can be paid late. */
+    /** Also used for EXPIRED payments: Bakong may confirm a payment late, and older QR codes had no end time. */
     private PaymentStatusDto checkWithBakong(PaymentTransaction tx) {
         // Perform external Bakong HTTP call outside any database transaction
         JsonNode bakongRes = bakongClient.checkTransactionByMd5(tx.getMd5());
