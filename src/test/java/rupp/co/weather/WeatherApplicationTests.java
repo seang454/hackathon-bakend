@@ -1,7 +1,23 @@
 package rupp.co.weather;
 
 import org.junit.jupiter.api.Test;
+import rupp.co.weather.common.exceptions.ApiException;
+import rupp.co.weather.config.SharedJobs;
+import rupp.co.weather.features.ai.service.AiAdvisorService;
+import rupp.co.weather.features.auth.dto.LoginRequestDto;
+import rupp.co.weather.features.auth.dto.RegisterRequestDto;
+import rupp.co.weather.features.auth.service.AccountMailer;
+import rupp.co.weather.features.auth.service.AccountService;
+import rupp.co.weather.features.auth.service.AuthService;
 import rupp.co.weather.features.auth.service.TelegramBotLoginService;
+import rupp.co.weather.features.notification.config.TelegramProperties;
+import rupp.co.weather.features.notification.dto.SubscriptionRequestDto;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.WebApplicationContext;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import rupp.co.weather.features.weather.controller.DashboardController;
 import org.flywaydb.core.Flyway;
 import java.util.UUID;
@@ -496,5 +512,205 @@ class WeatherApplicationTests {
         assertEquals(1, db.queryForObject("SELECT count(*) FROM legacy.notification_logs WHERE event_type='SUBSCRIPTION_CONNECTED'", Integer.class));
         assertEquals(2, db.queryForObject("SELECT count(*) FROM legacy.alert_rules WHERE active", Integer.class), "only the four seeded rules are switched off");
         assertEquals(0, db.queryForObject("SELECT count(*) FROM legacy.flood_baselines", Integer.class));
+    }
+
+    // ------------------------------------------------------------------ accounts
+
+    @MockitoBean AccountMailer mailer;
+    @Autowired AuthService auth;
+    @Autowired AccountService accounts;
+    @Autowired WebApplicationContext web;
+
+    private final AtomicReference<String> mailedCode = new AtomicReference<>();
+
+    private void mailWorks() {
+        mailedCode.set(null);
+        when(mailer.isAvailable()).thenReturn(true);
+        doAnswer(call -> { mailedCode.set(call.getArgument(1)); return null; })
+                .when(mailer).sendCode(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    private String waitForCode() throws Exception {
+        for (int i = 0; i < 100 && mailedCode.get() == null; i++) Thread.sleep(50);
+        assertNotNull(mailedCode.get(), "a code was mailed");
+        return mailedCode.get();
+    }
+
+    private int meStatus(String token) throws Exception {
+        MockMvc mvc = MockMvcBuilders.webAppContextSetup(web)
+                .addFilters(web.getBean("springSecurityFilterChain", jakarta.servlet.Filter.class)).build();
+        return mvc.perform(get("/api/v1/auth/me").header("Authorization", "Bearer " + token)).andReturn().getResponse().getStatus();
+    }
+
+    private static String email() {
+        return UUID.randomUUID() + "@example.test";
+    }
+
+    private rupp.co.weather.features.auth.dto.AuthResponseDto register(String email, String password) {
+        return auth.register(new RegisterRequestDto(email, null, "Test", password, "en", null));
+    }
+
+    @Test void weakPasswordsAreRefusedForNewAccounts() {
+        for (String weak : List.of("short", "1234567890", "aaaaaaaaaaaa", "ក".repeat(30))) {
+            assertThrows(ApiException.class, () -> register(email(), weak), weak);
+        }
+    }
+
+    @Test void resettingAPasswordRemovesTheAccessOfWhoeverMadeTheAccount() throws Exception {
+        mailWorks();
+        String email = email();
+        var stranger = register(email, "stranger-password");
+        db.update("UPDATE users SET telegram_chat_id='777001' WHERE id=?", stranger.userId());
+        assertEquals(200, meStatus(stranger.token()));
+
+        accounts.forgotPassword(email);
+        String code = waitForCode();
+        assertThrows(ApiException.class, () -> accounts.resetPassword(email, "00000000".equals(code) ? "1" : "00000000", "owner-password"));
+        accounts.resetPassword(email, code, "owner-password");
+        assertThrows(ApiException.class, () -> accounts.resetPassword(email, code, "second-password"), "a code works once");
+
+        assertEquals(403, meStatus(stranger.token()), "old sessions are signed out");
+        assertThrows(ApiException.class, () -> auth.login(new LoginRequestDto(email, "stranger-password")));
+        var owner = auth.login(new LoginRequestDto(email, "owner-password"));
+        assertTrue(owner.emailVerified());
+        assertEquals(200, meStatus(owner.token()));
+        assertNull(db.queryForObject("SELECT telegram_chat_id FROM users WHERE id=?", String.class, owner.userId()));
+    }
+
+    @Test void codesAreLimitedAndUnknownEmailsLookTheSame() throws Exception {
+        mailWorks();
+        String email = email();
+        var me = register(email, "a-good-password");
+        accounts.forgotPassword(email());
+        accounts.sendEmailCode(me.userId());
+        String code = waitForCode();
+        assertThrows(ApiException.class, () -> accounts.sendEmailCode(me.userId()), "not twice in a minute");
+        for (int i = 0; i < 5; i++) assertThrows(ApiException.class, () -> accounts.verifyEmail(me.userId(), "wrong"));
+        assertThrows(ApiException.class, () -> accounts.verifyEmail(me.userId(), code), "five wrong tries close the code");
+        assertFalse(auth.getProfile(me.userId()).emailVerified());
+        verify(mailer, times(1)).sendCode(any(), any(), org.mockito.ArgumentMatchers.anyBoolean(), org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
+    @Test void emailAlertsNeedAConfirmedAddress() throws Exception {
+        mailWorks();
+        String email = email();
+        var me = register(email, "a-good-password");
+        var wish = new SubscriptionRequestDto("12", "EMAIL", email, "en");
+        assertTrue(assertThrows(ApiException.class, () -> notifications.subscribe(me.userId(), wish)).getMessage().contains("confirm"));
+        accounts.sendEmailCode(me.userId());
+        accounts.verifyEmail(me.userId(), waitForCode());
+        assertTrue(auth.getProfile(me.userId()).emailVerified());
+    }
+
+    @Test void signingOutEverywhereAndRoleChangesWorkAtOnce() throws Exception {
+        var me = register(email(), "a-good-password");
+        assertEquals(200, meStatus(me.token()));
+        accounts.signOutEverywhere(me.userId());
+        assertEquals(403, meStatus(me.token()));
+        var again = auth.login(new LoginRequestDto(me.email(), "a-good-password"));
+        assertEquals(200, meStatus(again.token()));
+    }
+
+    @Test void aPersonCanTakeOrRemoveTheirDataAndPaymentsStay() throws Exception {
+        String email = email();
+        var me = register(email, "a-good-password");
+        long id = me.userId();
+        payment(id, "del-1", "PAID", "-1 day", "1 day", null);
+        subscription("12", id);
+        db.update("INSERT INTO favorite_locations(user_id,location_code,label,created_at) VALUES (?,'12','Farm',now())", id);
+        db.update("INSERT INTO ai_conversations(user_id,client_key,location_code,question,answer,model_used,created_at) VALUES (?,?,'12','q','a','m',now())", id, "user:" + id);
+
+        var copy = accounts.export(id);
+        assertEquals(1, ((List<?>) copy.get("payments")).size());
+        assertEquals(1, ((List<?>) copy.get("aiQuestions")).size());
+        assertFalse(copy.toString().contains("password"));
+
+        accounts.delete(id);
+        assertEquals(403, meStatus(me.token()));
+        assertThrows(ApiException.class, () -> auth.login(new LoginRequestDto(email, "a-good-password")));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM ai_conversations WHERE user_id=?", Integer.class, id));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM favorite_locations WHERE user_id=?", Integer.class, id));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM notification_subscriptions WHERE user_id=? AND (active OR target<>'deleted')", Integer.class, id));
+        assertEquals("PAID", paymentStatus("del-1"));
+        assertNull(db.queryForObject("SELECT email FROM users WHERE id=?", String.class, id));
+        assertNotNull(register(email, "a-good-password").token(), "the address can be used again");
+    }
+
+    // ------------------------------------------------------------------ Telegram login
+
+    private static JsonNode opened(String token, long person) {
+        return bakongAnswer("{\"message\":{\"text\":\"/start login_%s\",\"chat\":{\"id\":%d,\"type\":\"private\"},\"from\":{\"id\":%d,\"first_name\":\"Dara\"}}}"
+                .formatted(token, person, person));
+    }
+
+    private static JsonNode pressed(String data, long person) {
+        return bakongAnswer("{\"callback_query\":{\"data\":\"%s\",\"from\":{\"id\":%d,\"first_name\":\"Dara\"},\"message\":{\"chat\":{\"id\":%d,\"type\":\"private\"}}}}"
+                .formatted(data, person, person));
+    }
+
+    @Test void openingATelegramLinkIsNotEnoughToSignIn(@Autowired TelegramBotLoginService login, @Autowired TelegramProperties settings) throws Exception {
+        String before = settings.getBotToken();
+        settings.setEnabled(true);
+        settings.setBotToken("test-only");
+        try {
+            String secret = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                    .digest("webhook:test-only".getBytes(java.nio.charset.StandardCharsets.UTF_8))).substring(0, 32);
+            var started = login.startLogin(null, "en");
+            String token = (String) started.get("token");
+            login.handleWebhookUpdate(secret, opened(token, 900001));
+            assertEquals("PENDING", login.checkStatus(token).get("status"));
+            verify(telegram).askYesNo(org.mockito.ArgumentMatchers.eq("900001"),
+                    org.mockito.ArgumentMatchers.contains((String) started.get("matchCode")), any(), any(), any(), any());
+
+            login.handleWebhookUpdate(secret, pressed("yes:" + token, 900002));
+            assertEquals("PENDING", login.checkStatus(token).get("status"), "another person cannot approve it");
+            login.handleWebhookUpdate(secret, pressed("yes:" + token, 900001));
+            var result = login.checkStatus(token);
+            assertEquals("APPROVED", result.get("status"));
+            assertEquals(200, meStatus((String) result.get("token")));
+
+            String second = (String) login.startLogin(null, "en").get("token");
+            login.handleWebhookUpdate(secret, opened(second, 900001));
+            login.handleWebhookUpdate(secret, pressed("no:" + second, 900001));
+            login.handleWebhookUpdate(secret, pressed("yes:" + second, 900001));
+            assertEquals("FAILED", login.checkStatus(second).get("status"));
+        } finally {
+            settings.setEnabled(false);
+            settings.setBotToken(before);
+        }
+    }
+
+    // ------------------------------------------------------------------ several server copies, and the AI fallback
+
+    @Test void aSharedJobRunsOnceAndTheOtherCopyIsTold() throws Exception {
+        var first = new SharedJobs(db);
+        var second = new SharedJobs(db);
+        var runs = new AtomicInteger();
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var start = new CountDownLatch(1);
+            List<Future<Boolean>> results = new ArrayList<>();
+            for (var copy : List.of(first, second)) results.add(pool.submit(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return copy.run("test-job", Duration.ofMinutes(5), runs::incrementAndGet);
+            }));
+            start.countDown();
+            boolean firstRan = results.get(0).get(20, TimeUnit.SECONDS);
+            assertNotEquals(firstRan, results.get(1).get(20, TimeUnit.SECONDS));
+            assertEquals(1, runs.get());
+            assertFalse((firstRan ? first : second).finishedElsewhere("test-job"));
+            assertTrue((firstRan ? second : first).finishedElsewhere("test-job"));
+            assertFalse((firstRan ? second : first).finishedElsewhere("test-job"), "told once");
+            db.update("UPDATE job_leases SET until_at = now() - interval '1 second' WHERE job_name='test-job'");
+            assertTrue(first.run("test-job", Duration.ofMinutes(5), runs::incrementAndGet), "a stopped copy does not block the job for ever");
+        } finally {
+            db.update("DELETE FROM job_leases WHERE job_name='test-job'");
+        }
+    }
+
+    @Test void anUnansweredQuestionIsNotSavedOrCounted(@Autowired AiAdvisorService advisor) {
+        var answer = advisor.ask(null, null, "How do I use this website?", "User: hello", null, null, "192.0.2.77");
+        assertEquals("rule-based-fallback", answer.modelUsed());
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM ai_conversations WHERE client_key='ip:192.0.2.77'", Integer.class));
+        assertEquals(0, db.queryForObject("SELECT count(*) FROM ai_usage_reservations WHERE client_key='ip:192.0.2.77'", Integer.class));
     }
 }

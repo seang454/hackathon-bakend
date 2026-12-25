@@ -34,6 +34,8 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class TelegramBotLoginService {
 
+    private static final String EXPIRED_LINK = "តំណនេះបានផុតកំណត់ ឬបានប្រើរួច។\nThis login link was already used or expired.";
+
     private final JdbcTemplate jdbc;
     private final TelegramProperties telegramProperties;
     private final TelegramBotClient telegramBotClient;
@@ -67,10 +69,11 @@ public class TelegramBotLoginService {
         String cleanLoc = DataCleaner.normalizeAdminCode(locationCode);
         String lang = (preferredLang != null && preferredLang.trim().equalsIgnoreCase("en")) ? "en" : "km";
         Instant expiresAt = Instant.now().plusSeconds(600);
+        String matchCode = "%04d".formatted(new java.security.SecureRandom().nextInt(10_000));
 
         jdbc.update(
-                "INSERT INTO telegram_login_sessions (token, location_code, preferred_lang, link_user_id, status, expires_at) VALUES (?, ?, ?, ?, 'PENDING', ?)",
-                token, cleanLoc, lang, linkUserId, Timestamp.from(expiresAt)
+                "INSERT INTO telegram_login_sessions (token, location_code, preferred_lang, link_user_id, match_code, status, expires_at) VALUES (?, ?, ?, ?, ?, 'PENDING', ?)",
+                token, cleanLoc, lang, linkUserId, matchCode, Timestamp.from(expiresAt)
         );
         // Clean up old expired sessions opportunistically
         jdbc.update("DELETE FROM telegram_login_sessions WHERE expires_at < NOW() - INTERVAL '1 hour'");
@@ -83,6 +86,7 @@ public class TelegramBotLoginService {
         result.put("token", token);
         result.put("botUsername", botUsername);
         result.put("deepLink", "https://t.me/" + botUsername + "?start=login_" + token);
+        result.put("matchCode", matchCode);
         result.put("expiresInSeconds", 600);
         return result;
     }
@@ -145,6 +149,10 @@ public class TelegramBotLoginService {
                 secretHeader.getBytes(StandardCharsets.UTF_8))) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "Invalid Telegram webhook secret");
         }
+        if (update != null && update.has("callback_query")) {
+            handleButton(update.path("callback_query"));
+            return;
+        }
         if (update == null || !update.has("message")) {
             return;
         }
@@ -156,19 +164,13 @@ public class TelegramBotLoginService {
         }
         String chatId = String.valueOf(chatIdNum);
         JsonNode from = message.path("from");
-        String firstName = from.path("first_name").asString("");
-        String lastName = from.path("last_name").asString("");
-        String username = from.path("username").asString("");
-        String displayName = (firstName + " " + lastName).trim();
-        if (displayName.isBlank()) {
-            displayName = !username.isBlank() ? "@" + username : "Telegram User " + chatId;
-        }
+        String displayName = displayName(from, chatId);
 
         if (text.startsWith("/start login_")) {
             String loginToken = text.substring("/start login_".length()).trim().split("\\s+")[0];
             if (!"private".equals(message.path("chat").path("type").asString(""))
                     || from.path("id").asLong(0L) != chatIdNum) return;
-            approveLoginToken(loginToken, chatId, displayName);
+            askToConfirm(loginToken, chatId);
             return;
         }
 
@@ -186,6 +188,60 @@ public class TelegramBotLoginService {
         }
     }
 
+    private static String displayName(JsonNode from, String chatId) {
+        String name = (from.path("first_name").asString("") + " " + from.path("last_name").asString("")).trim();
+        if (!name.isBlank()) return name;
+        String username = from.path("username").asString("");
+        return !username.isBlank() ? "@" + username : "Telegram User " + chatId;
+    }
+
+    /** Opening the link is not enough: somebody else may have sent it. The person must compare the code and press Yes. */
+    private void askToConfirm(String loginToken, String chatId) {
+        if (!loginToken.matches("^[a-f0-9]{32}$")) return;
+        var rows = jdbc.queryForList("""
+                UPDATE telegram_login_sessions SET telegram_chat_id = ?
+                WHERE token = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                  AND (telegram_chat_id IS NULL OR telegram_chat_id = ?)
+                RETURNING preferred_lang, match_code, link_user_id
+                """, chatId, loginToken, chatId);
+        if (rows.isEmpty()) {
+            safeReply(chatId, EXPIRED_LINK);
+            return;
+        }
+        var row = rows.getFirst();
+        boolean en = "en".equals(row.get("preferred_lang"));
+        boolean link = row.get("link_user_id") != null;
+        String code = String.valueOf(row.get("match_code"));
+        String text = en
+                ? (link ? "Connect this Telegram to a Cambodia Weather account?" : "Sign in to Cambodia Weather in a browser?")
+                    + "\n\nCode: " + code + "\n\nPress Yes only if the website is showing you this same code. If someone sent you this link, press No."
+                : (link ? "ភ្ជាប់ Telegram នេះទៅគណនី Cambodia Weather ឬ?" : "ចូលគណនី Cambodia Weather ក្នុងកម្មវិធីរុករក ឬ?")
+                    + "\n\nលេខកូដ៖ " + code + "\n\nចុច «បាទ/ចាស» តែពេលគេហទំព័របង្ហាញលេខកូដដូចគ្នានេះប៉ុណ្ណោះ។ បើមាននរណាម្នាក់ផ្ញើតំណនេះមកអ្នក សូមចុច «ទេ»។";
+        try {
+            telegramBotClient.askYesNo(chatId, text, en ? "Yes, the code matches" : "បាទ/ចាស លេខកូដដូចគ្នា", "yes:" + loginToken,
+                    en ? "No, stop" : "ទេ បញ្ឈប់", "no:" + loginToken);
+        } catch (Exception ex) {
+            log.warn("Failed to send Telegram login question ({})", ex.getClass().getSimpleName());
+        }
+    }
+
+    private void handleButton(JsonNode button) {
+        JsonNode chat = button.path("message").path("chat");
+        long person = button.path("from").path("id").asLong(0L);
+        if (person == 0L || chat.path("id").asLong(0L) != person || !"private".equals(chat.path("type").asString(""))) return;
+        String chatId = String.valueOf(person);
+        String data = button.path("data").asString("");
+        if (data.matches("^yes:[a-f0-9]{32}$")) {
+            approveLoginToken(data.substring(4), chatId, displayName(button.path("from"), chatId));
+        } else if (data.matches("^no:[a-f0-9]{32}$")) {
+            int stopped = jdbc.update("""
+                    UPDATE telegram_login_sessions SET status = 'FAILED', error_message = ?
+                    WHERE token = ? AND telegram_chat_id = ? AND status = 'PENDING'
+                    """, "Stopped in Telegram. · បានបញ្ឈប់ក្នុង Telegram។", data.substring(3), chatId);
+            safeReply(chatId, stopped == 1 ? "បានបញ្ឈប់។ គ្មាននរណាបានចូលគណនីទេ។\nStopped. Nobody was signed in." : EXPIRED_LINK);
+        }
+    }
+
     private void approveLoginToken(String loginToken, String chatId, String displayName) {
         if (!loginToken.matches("^[a-f0-9]{16,64}$")) {
             return;
@@ -193,16 +249,18 @@ public class TelegramBotLoginService {
         // Serialize approval across pods, and release the connection before contacting Telegram.
         final String[] linkError = new String[1];
         final boolean[] wasLink = new boolean[1];
+        final boolean[] alerts = new boolean[1];
         AuthResponseDto auth = transactions.execute(tx -> {
             var rows = jdbc.queryForList("""
                     SELECT location_code, preferred_lang, link_user_id FROM telegram_login_sessions
-                    WHERE token = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
+                    WHERE token = ? AND telegram_chat_id = ? AND status = 'PENDING' AND expires_at > clock_timestamp()
                     FOR UPDATE
-                    """, loginToken);
+                    """, loginToken, chatId);
             if (rows.isEmpty()) return null;
             var row = rows.getFirst();
             String loc = (String) row.get("location_code");
             String language = (String) row.get("preferred_lang");
+            alerts[0] = loc != null;
             Number linkNum = (Number) row.get("link_user_id");
             if (linkNum != null) {
                 wasLink[0] = true;
@@ -244,19 +302,23 @@ public class TelegramBotLoginService {
             return;
         }
         if (auth == null) {
-            safeReply(chatId, "តំណនេះបានផុតកំណត់ ឬបានប្រើរួច។\nThis login link was already used or expired.");
+            safeReply(chatId, EXPIRED_LINK);
             return;
         }
         String lang = auth.preferredLang();
         String msg;
         if (wasLink[0]) {
             msg = "en".equals(lang)
-                    ? "✅ Telegram linked to your Cambodia Weather account (" + auth.fullName() + ")!\nAutomatic Telegram weather alerts are now active alongside your existing settings."
-                    : "✅ បានភ្ជាប់ Telegram ទៅគណនី Cambodia Weather របស់អ្នក (" + auth.fullName() + ") ដោយជោគជ័យ!\nការព្រមានអាកាសធាតុតាម Telegram ត្រូវបានបើករួចរាល់។";
+                    ? "✅ Telegram is connected to your Cambodia Weather account (" + auth.fullName() + ")."
+                    : "✅ បានភ្ជាប់ Telegram ទៅគណនី Cambodia Weather របស់អ្នកហើយ (" + auth.fullName() + ")។";
         } else {
             msg = "en".equals(lang)
-                    ? "✅ Signed in to Cambodia Weather as " + auth.fullName() + "!\nAutomatic Telegram weather alerts are now active for your account. You can return to your browser."
-                    : "✅ បានចូលគណនី Cambodia Weather ដោយជោគជ័យ (" + auth.fullName() + ")!\nការព្រមានអាកាសធាតុស្វ័យប្រវត្តិតាម Telegram ត្រូវបានបើករួចរាល់។ សូមត្រឡប់ទៅគេហទំព័រវិញ។";
+                    ? "✅ Signed in to Cambodia Weather as " + auth.fullName() + ". You can return to your browser."
+                    : "✅ បានចូលគណនី Cambodia Weather ហើយ (" + auth.fullName() + ")។ សូមត្រឡប់ទៅគេហទំព័រវិញ។";
+        }
+        if (alerts[0]) {
+            msg += "en".equals(lang) ? "\nYour place is saved for Telegram weather alerts."
+                    : "\nទីតាំងរបស់អ្នកត្រូវបានរក្សាទុកសម្រាប់ការជូនដំណឹងតាម Telegram។";
         }
         safeReply(chatId, msg);
     }

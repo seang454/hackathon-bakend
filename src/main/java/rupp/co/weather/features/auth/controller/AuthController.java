@@ -3,6 +3,9 @@ package rupp.co.weather.features.auth.controller;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,6 +23,7 @@ import rupp.co.weather.features.auth.dto.GoogleLoginRequestDto;
 import rupp.co.weather.features.auth.dto.LoginRequestDto;
 import rupp.co.weather.features.auth.dto.RegisterRequestDto;
 import rupp.co.weather.features.auth.dto.TelegramLoginRequestDto;
+import rupp.co.weather.features.auth.service.AccountService;
 import rupp.co.weather.features.auth.service.AuthService;
 import rupp.co.weather.features.auth.service.JwtService;
 import rupp.co.weather.features.auth.service.TelegramBotLoginService;
@@ -35,6 +39,7 @@ import java.util.Map;
 public class AuthController {
 
     private final AuthService authService;
+    private final AccountService accountService;
     private final TelegramBotLoginService telegramBotLoginService;
 
     @PostMapping("/register")
@@ -96,6 +101,65 @@ public class AuthController {
             @Valid @RequestBody GoogleLoginRequestDto request
     ) {
         return authService.linkGoogleEmail(principal.userId(), request);
+    }
+
+    public record EmailRequest(@NotBlank @Size(max = 150) String email) {}
+
+    public record CodeRequest(@NotBlank @Size(max = 20) String code) {}
+
+    public record ResetRequest(@NotBlank @Size(max = 150) String email, @NotBlank @Size(max = 20) String code,
+                               @NotBlank @Size(min = 10, max = 72) String password) {}
+
+    public record DeleteRequest(@NotBlank @Pattern(regexp = "DELETE") String confirm) {}
+
+    @PostMapping("/password/forgot")
+    @Operation(summary = "Email a password reset code. The answer is the same whether or not the account exists")
+    public Map<String, Object> forgotPassword(@Valid @RequestBody EmailRequest request) {
+        accountService.forgotPassword(request.email());
+        return Map.of("ok", true);
+    }
+
+    @PostMapping("/password/reset")
+    @Operation(summary = "Choose a new password with an emailed code. Signs out every device")
+    public Map<String, Object> resetPassword(@Valid @RequestBody ResetRequest request) {
+        accountService.resetPassword(request.email(), request.code(), request.password());
+        return Map.of("ok", true);
+    }
+
+    @PostMapping("/email/code")
+    @Operation(summary = "Email a code that confirms the current account's email address")
+    public Map<String, Object> sendEmailCode(@AuthenticationPrincipal JwtService.JwtPrincipal principal) {
+        accountService.sendEmailCode(principal.userId());
+        return Map.of("ok", true);
+    }
+
+    @PostMapping("/email/verify")
+    @Operation(summary = "Confirm the current account's email address with the emailed code")
+    public Map<String, Object> verifyEmail(@AuthenticationPrincipal JwtService.JwtPrincipal principal,
+                                           @Valid @RequestBody CodeRequest request) {
+        accountService.verifyEmail(principal.userId(), request.code());
+        return Map.of("ok", true);
+    }
+
+    @PostMapping("/account/sign-out-everywhere")
+    @Operation(summary = "Sign out every device, including this one")
+    public Map<String, Object> signOutEverywhere(@AuthenticationPrincipal JwtService.JwtPrincipal principal) {
+        accountService.signOutEverywhere(principal.userId());
+        return Map.of("ok", true);
+    }
+
+    @GetMapping("/account/export")
+    @Operation(summary = "Download everything stored about the current account")
+    public Map<String, Object> exportAccount(@AuthenticationPrincipal JwtService.JwtPrincipal principal) {
+        return accountService.export(principal.userId());
+    }
+
+    @PostMapping("/account/delete")
+    @Operation(summary = "Delete the current account's personal data")
+    public Map<String, Object> deleteAccount(@AuthenticationPrincipal JwtService.JwtPrincipal principal,
+                                             @Valid @RequestBody DeleteRequest request) {
+        accountService.delete(principal.userId());
+        return Map.of("ok", true);
     }
 
     @GetMapping("/me")

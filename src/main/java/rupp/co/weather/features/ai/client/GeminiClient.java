@@ -48,6 +48,8 @@ public class GeminiClient {
     private final CircuitBreakerRegistry circuitBreakerRegistry;
     private final ObjectMapper objectMapper;
 
+    private static final String CUT_SHORT = "\n\n(ចម្លើយនេះមិនទាន់ចប់ទេ។ សូមសួរបន្ត។ · This answer was cut short. Ask me to continue.)";
+
     private final HttpClient streamingHttpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .build();
@@ -145,6 +147,7 @@ public class GeminiClient {
                 request, HttpResponse.BodyHandlers.ofLines());
         StringBuilder full = new StringBuilder();
         boolean complete = false;
+        boolean cutShort = false;
         try (Stream<String> lines = response.body()) {
             control.attach(lines);
             if (response.statusCode() != 200) throw new IllegalStateException("Gemini HTTP " + response.statusCode());
@@ -180,10 +183,12 @@ public class GeminiClient {
                 if (!reason.isEmpty()) {
                     if ("STOP".equals(reason) || "MAX_TOKENS".equals(reason)) {
                         complete = true;
+                        cutShort = "MAX_TOKENS".equals(reason);
                     } else {
                         log.warn("Gemini stream ended with finishReason={}", reason);
                         if (!full.isEmpty()) {
                             complete = true;
+                            cutShort = true;
                         } else {
                             throw new IllegalStateException("Incomplete Gemini answer: " + reason);
                         }
@@ -193,6 +198,10 @@ public class GeminiClient {
         }
         control.check();
         if (!complete && full.isEmpty()) throw new IllegalStateException("Gemini ended without a completion event");
+        if (!full.isEmpty() && (cutShort || !complete)) {
+            full.append(CUT_SHORT);
+            onChunk.accept(CUT_SHORT);
+        }
         String result = full.toString().trim();
         return result.isEmpty() ? null : result;
     }

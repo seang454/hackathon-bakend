@@ -45,6 +45,14 @@ public class User {
     @Column(name = "preferred_lang", nullable = false, length = 8)
     private String preferredLang;
 
+    /** Null for accounts that are older than email checks. */
+    @Column(name = "email_verified")
+    private Boolean emailVerified;
+
+    /** A login token is only accepted while it carries this number, so raising it signs out every device. */
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion;
+
     @Column(name = "telegram_chat_id", length = 64)
     private String telegramChatId;
 

@@ -650,6 +650,12 @@ public class WeatherService {
         return null;
     }
 
+    public void refreshAfterOtherCopy(boolean weather, boolean forecast) {
+        evictWeatherDerivedCaches();
+        if (forecast) evictCache("forecastByCode");
+        if (weather) sseBroadcastService.broadcast("weather-update", Map.of("type", "weather", "timestamp", OffsetDateTime.now().toString()));
+    }
+
     private void evictWeatherDerivedCaches() {
         evictCache("currentWeather");
         evictCache("mapOverlays");

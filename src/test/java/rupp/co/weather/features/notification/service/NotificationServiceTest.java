@@ -75,7 +75,7 @@ class NotificationServiceTest {
         var users = mock(UserRepository.class);
         var service = new NotificationService(subs, logs, users, mock(), mock(), mock(), mock(), locations(), mock(), mock());
 
-        User user = User.builder().id(10L).email("first@gmail.com").telegramChatId("123456").build();
+        User user = User.builder().id(10L).email("first@gmail.com").emailVerified(true).telegramChatId("123456").build();
         when(users.findById(10L)).thenReturn(Optional.of(user));
 
         ApiException emailErr = assertThrows(ApiException.class, () ->

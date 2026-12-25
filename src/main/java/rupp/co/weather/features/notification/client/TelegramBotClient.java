@@ -20,7 +20,18 @@ public class TelegramBotClient {
     private final RestClient externalRestClient;
     private final TelegramProperties properties;
 
+    /** Two buttons under the message. Telegram sends the pressed one back to the webhook as a callback_query. */
+    public boolean askYesNo(String chatId, String text, String yes, String yesData, String no, String noData) {
+        return send(Map.of("chat_id", chatId, "text", text, "reply_markup", Map.of("inline_keyboard", java.util.List.of(
+                java.util.List.of(Map.of("text", yes, "callback_data", yesData)),
+                java.util.List.of(Map.of("text", no, "callback_data", noData))))));
+    }
+
     public boolean sendMessage(String chatId, String text) {
+        return send(Map.of("chat_id", chatId, "text", text));
+    }
+
+    private boolean send(Map<String, Object> message) {
         if (!properties.isEnabled() || properties.getBotToken() == null || properties.getBotToken().isBlank()) {
             log.info("Telegram disabled or bot token empty — skipping send");
             return false;
@@ -30,7 +41,7 @@ public class TelegramBotClient {
                 .post()
                 .uri(url)
                 .contentType(MediaType.APPLICATION_JSON)
-                .body(Map.of("chat_id", chatId, "text", text))
+                .body(message)
                 .retrieve()
                 .body(tools.jackson.databind.JsonNode.class);
         if (response == null || !response.path("ok").isBoolean() || !response.path("ok").asBoolean()) {
@@ -54,7 +65,7 @@ public class TelegramBotClient {
                 .body(Map.of(
                         "url", webhookUrl,
                         "secret_token", secretToken,
-                        "allowed_updates", java.util.List.of("message")
+                        "allowed_updates", java.util.List.of("message", "callback_query")
                 ))
                 .retrieve()
                 .body(tools.jackson.databind.JsonNode.class);

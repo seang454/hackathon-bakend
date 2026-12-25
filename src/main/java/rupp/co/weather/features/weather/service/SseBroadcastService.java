@@ -1,6 +1,7 @@
 package rupp.co.weather.features.weather.service;
 
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 import rupp.co.weather.common.exceptions.ApiException;
@@ -36,7 +37,7 @@ public class SseBroadcastService {
 
         try {
             emitter.send(SseEmitter.event().name("connected").data("Weather SSE stream connected"));
-        } catch (IOException ex) {
+        } catch (IOException | IllegalStateException ex) {
             emitters.remove(emitter);
         }
         return emitter;
@@ -46,7 +47,19 @@ public class SseBroadcastService {
         for (SseEmitter emitter : emitters) {
             try {
                 emitter.send(SseEmitter.event().name(eventName).data(payload));
-            } catch (IOException ex) {
+            } catch (IOException | IllegalStateException ex) {
+                emitters.remove(emitter);
+            }
+        }
+    }
+
+    /** Keeps quiet connections open through proxies, and finds the ones that are gone. */
+    @Scheduled(fixedDelay = 25_000)
+    public void heartbeat() {
+        for (SseEmitter emitter : emitters) {
+            try {
+                emitter.send(SseEmitter.event().comment("keep-alive"));
+            } catch (IOException | IllegalStateException ex) {
                 emitters.remove(emitter);
             }
         }
