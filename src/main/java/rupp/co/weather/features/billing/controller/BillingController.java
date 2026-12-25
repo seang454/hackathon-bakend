@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import rupp.co.weather.features.auth.service.JwtService;
 import rupp.co.weather.features.billing.domain.SubscriptionPlan;
@@ -69,11 +70,12 @@ public class BillingController {
     }
 
     @GetMapping("/verify/{md5}")
-    @Operation(summary = "Check Bakong KHQR payment status by MD5 (via Direct or Cambodia Proxy) and activate plan")
+    @Operation(summary = "Payment status. ask=true is for a buyer who says they have paid: Bakong is asked now if possible")
     public PaymentStatusDto verify(
             @AuthenticationPrincipal JwtService.JwtPrincipal principal,
-            @PathVariable String md5
+            @PathVariable String md5,
+            @RequestParam(defaultValue = "false") boolean ask
     ) {
-        return billingService.verifyPayment(principal.userId(), md5);
+        return billingService.verifyPayment(principal.userId(), md5, ask);
     }
 }

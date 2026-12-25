@@ -63,4 +63,10 @@ public class PaymentTransaction {
     /** When the server asks Bakong again. */
     @Column(name = "next_check_at")
     private OffsetDateTime nextCheckAt;
+
+    @Column(name = "last_checked_at")
+    private OffsetDateTime lastCheckedAt;
+
+    @Column(name = "check_count", nullable = false)
+    private int checkCount;
 }

@@ -31,6 +31,9 @@ public class BakongProperties {
     private int qrExpirationMinutes = 5;
     private int paymentPendingWindowMinutes = 1440;
     private long pollIntervalMs = 3000;
+    /** Set by Bakong: https://api-bakong.nbc.gov.kh/register */
+    private int dailyRequestLimit = 100;
+    private int requestGapSeconds = 5;
     private boolean testMode = false;
     private double testPrice = 0.01;
     private boolean mockMode = false;

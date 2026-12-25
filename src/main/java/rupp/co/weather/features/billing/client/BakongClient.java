@@ -12,6 +12,7 @@ import tools.jackson.databind.JsonNode;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -74,12 +75,21 @@ public class BakongClient {
     }
 
     public JsonNode checkTransactionByMd5(String md5) {
+        return post("/v1/check_transaction_by_md5", Map.of("md5", md5));
+    }
+
+    /** One request for up to 50 payments. */
+    public JsonNode checkTransactionsByMd5(List<String> md5s) {
+        return post("/v1/check_transaction_by_md5_list", md5s);
+    }
+
+    private JsonNode post(String path, Object body) {
         if (!properties.isEnabled() || properties.getToken() == null || properties.getToken().isBlank()) {
-            log.info("Bakong API disabled or token empty — skipping live check for md5={}", md5);
+            log.info("Bakong API disabled or token empty — skipping live check");
             return null;
         }
 
-        String url = properties.resolveBaseUrl() + "/v1/check_transaction_by_md5";
+        String url = properties.resolveBaseUrl() + path;
         var spec = externalRestClient
                 .post()
                 .uri(url)
@@ -98,7 +108,7 @@ public class BakongClient {
             }
         }
 
-        return spec.body(Map.of("md5", md5))
+        return spec.body(body)
                 .retrieve()
                 .body(JsonNode.class);
     }

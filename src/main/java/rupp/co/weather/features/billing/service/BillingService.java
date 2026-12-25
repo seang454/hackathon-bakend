@@ -7,6 +7,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.client.HttpClientErrorException;
 import rupp.co.weather.common.exceptions.ApiException;
 import rupp.co.weather.features.billing.client.BakongClient;
 import rupp.co.weather.features.billing.config.BakongProperties;
@@ -22,8 +23,15 @@ import rupp.co.weather.features.billing.repository.UserSubscriptionRepository;
 import rupp.co.weather.features.notification.service.NotificationService;
 import tools.jackson.databind.JsonNode;
 
+import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.OffsetDateTime;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Slf4j
@@ -32,7 +40,11 @@ import java.util.UUID;
 public class BillingService {
 
     private static final List<String> CHECKED_STATUSES = List.of("PENDING", "EXPIRED");
-    private static final int CHECK_BATCH = 20;
+    /** Bakong's own maximum for one request. */
+    private static final int CHECK_BATCH = 50;
+    private static final int BUYER_CHECKS = 25;
+    /** Seconds after checkout when Bakong is asked. The QR code ends after 300. After a day: once a day. */
+    private static final int[] CHECK_AT = {15, 30, 50, 75, 105, 150, 210, 300, 420, 900, 3600, 21600, 86400};
     private static final int CHECK_DAYS = 30;
 
     private final SubscriptionPlanRepository planRepository;
@@ -42,6 +54,9 @@ public class BillingService {
     private final BakongProperties bakongProperties;
     private final TransactionTemplate transactionTemplate;
     private final ObjectProvider<NotificationService> notificationServiceProvider;
+    private final BakongBudget budget;
+    /** Turned off for this run of the server when the list address does not work. */
+    private volatile boolean listWorks = true;
 
     public List<SubscriptionPlan> listPlans() {
         return planRepository.findByActiveTrueOrderByPriceUsdAsc();
@@ -112,7 +127,7 @@ public class BillingService {
                 .status("PENDING")
                 .createdAt(now)
                 .expiresAt(expiresAt)
-                .nextCheckAt(now.plusMinutes(1))
+                .nextCheckAt(nextCheck(now, now))
                 .build());
 
         return checkoutOf(tx);
@@ -143,102 +158,185 @@ public class BillingService {
         return createdAt.plusMinutes(Math.max(1, bakongProperties.getQrExpirationMinutes()));
     }
 
-    public PaymentStatusDto verifyPayment(Long userId, String md5) {
-        PaymentTransaction tx = transactionRepository.findByMd5AndUserId(md5.trim(), userId)
-                .orElseThrow(() -> ApiException.notFound("Payment transaction not found for md5=" + md5));
-
-        if ("PAID".equals(tx.getStatus())) {
-            return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PAID", true, tx.getPaidAt(), tx.getExpiresAt(), "Payment already verified.");
-        }
-
+    /** The page calls this every few seconds. It reads our own database; Bakong is asked only when a check is due. */
+    public PaymentStatusDto verifyPayment(Long userId, String md5, boolean buyerAsked) {
+        PaymentTransaction tx = own(userId, md5);
         if (!CHECKED_STATUSES.contains(tx.getStatus())) return statusOf(tx);
         if (bakongProperties.isMockMode() && "PENDING".equals(tx.getStatus())) return activate(tx, "{\"mock\":true}");
-        return checkWithBakong(tx);
+        PaymentStatusDto asked = askBakong(tx, buyerAsked);
+        return asked != null ? asked : reload(tx);
     }
 
-    /** Asks Bakong first, so a payment that was already made starts the plan and is not lost. */
+    /** Asks Bakong first if possible, so a payment that was already made starts the plan and is not lost. */
     public PaymentStatusDto cancelPayment(Long userId, String md5) {
-        PaymentTransaction tx = transactionRepository.findByMd5AndUserId(md5.trim(), userId)
-                .orElseThrow(() -> ApiException.notFound("Payment transaction not found for md5=" + md5));
+        PaymentTransaction tx = own(userId, md5);
         if (!"PENDING".equals(tx.getStatus())) return statusOf(tx);
-        try {
-            PaymentStatusDto checked = checkWithBakong(tx);
-            // PAID, or paid with other details: that one needs a person to look at it.
-            if (!"PENDING".equals(checked.status())) return checked;
-        } catch (RuntimeException ex) {
-            log.warn("Payment {} is cancelled without an answer from Bakong: {}", tx.getId(), ex.getClass().getSimpleName());
-        }
+        PaymentStatusDto checked = askBakong(tx, true);
+        // PAID, or paid with other details: that one needs a person to look at it.
+        if (checked != null && !"PENDING".equals(checked.status())) return checked;
         transactionTemplate.executeWithoutResult(status ->
                 transactionRepository.cancelPending(tx.getId(), OffsetDateTime.now().plusMinutes(1)));
         return reload(tx);
     }
 
-    /** Also used for EXPIRED payments: Bakong may confirm a payment late, and older QR codes had no end time. */
-    private PaymentStatusDto checkWithBakong(PaymentTransaction tx) {
-        // Perform external Bakong HTTP call outside any database transaction
-        JsonNode bakongRes = bakongClient.checkTransactionByMd5(tx.getMd5());
-        if (bakongRes != null && bakongRes.path("responseCode").isIntegralNumber() && bakongRes.path("responseCode").asInt() == 0) {
-            if (!matchesPayment(tx, bakongRes.path("data"), bakongProperties.getAccountId())) {
-                log.error("Bakong reports payment {} as paid, but the details do not match. It needs a manual check.", tx.getId());
-                return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "FAILED", false, null, tx.getExpiresAt(),
-                        "Payment details missing or inconsistent.");
-            }
-            return activate(tx, bakongRes.toString());
-        }
+    private PaymentTransaction own(Long userId, String md5) {
+        return transactionRepository.findByMd5AndUserId(md5.trim(), userId)
+                .orElseThrow(() -> ApiException.notFound("Payment transaction not found for md5=" + md5));
+    }
 
-        // Only a clear "not paid" may close a payment. When Bakong gives no answer, it stays open and is checked again.
-        if ("PENDING".equals(tx.getStatus()) && notPaid(bakongRes) && !tx.getExpiresAt().isAfter(OffsetDateTime.now())) {
-            transactionTemplate.executeWithoutResult(status -> transactionRepository.expirePending(tx.getId()));
-            return reload(tx);
+    /** Finds payments whose buyer closed the page. One request covers all of them. */
+    public void checkUnfinishedPayments() {
+        if (bakongProperties.isMockMode()) return;
+        OffsetDateTime now = OffsetDateTime.now();
+        transactionRepository.findDueForCheck(now, now.minusDays(CHECK_DAYS), Limit.of(1)).forEach(tx -> askBakong(tx, false));
+    }
+
+    /**
+     * Asks about this payment, and about every other open payment in the same request.
+     * Returns null when Bakong was not asked or gave no clear answer. Nothing is closed then and it is tried again.
+     */
+    private PaymentStatusDto askBakong(PaymentTransaction tx, boolean buyerAsked) {
+        if (!bakongProperties.isEnabled() || bakongProperties.getToken() == null || bakongProperties.getToken().isBlank()) return null;
+        OffsetDateTime now = OffsetDateTime.now();
+        // The row is claimed and the request is counted together, so several pods never ask twice.
+        Boolean allowed = transactionTemplate.execute(status -> {
+            OffsetDateTime next = nextCheck(tx.getCreatedAt(), now);
+            boolean young = tx.getCreatedAt().plusMinutes(10).isAfter(now);
+            int claimed = transactionRepository.claimCheck(tx.getId(), now, next);
+            if (claimed == 0 && buyerAsked) claimed = transactionRepository.claimForBuyer(
+                    tx.getId(), now, now.minusSeconds(young ? 20 : 600), BUYER_CHECKS, next);
+            if (claimed == 1 && budget.take(buyerAsked)) return true;
+            if (claimed == 0 && buyerAsked && young && tx.getCheckCount() < BUYER_CHECKS && tx.getLastCheckedAt() != null) {
+                // Asked a moment ago. Check again soon instead of leaving the buyer's press without effect.
+                transactionRepository.checkSooner(tx.getId(), tx.getLastCheckedAt().plusSeconds(20));
+                return false;
+            }
+            status.setRollbackOnly();
+            return false;
+        });
+        if (!Boolean.TRUE.equals(allowed)) return null;
+
+        Map<PaymentTransaction, JsonNode> answers = new LinkedHashMap<>();
+        try {
+            if (listWorks) {
+                for (PaymentTransaction open : transactionRepository.findOpen(now.minusDays(CHECK_DAYS), Limit.of(CHECK_BATCH))) {
+                    if (!open.getId().equals(tx.getId()) && answers.size() < CHECK_BATCH - 1) answers.put(open, null);
+                }
+            }
+            answers.put(tx, null);
+            // Outside any database transaction: Bakong may be slow.
+            if (answers.size() == 1 || !askForList(answers)) {
+                answers.clear();
+                answers.put(tx, requireClear(bakongClient.checkTransactionByMd5(tx.getMd5())));
+            }
+        } catch (RuntimeException ex) {
+            boolean limit = ex instanceof BankLimit || ex instanceof HttpClientErrorException http
+                    && (http.getStatusCode().value() == 429 || http.getResponseBodyAsString().toLowerCase(Locale.ROOT).contains("request limit"));
+            log.warn("No answer from Bakong about payment {}: {}", tx.getId(), limit ? "daily limit reached" : ex.getClass().getSimpleName());
+            budget.pause(limit ? Duration.ofHours(1) : Duration.ofMinutes(2), limit);
+            transactionTemplate.executeWithoutResult(status -> transactionRepository.planCheck(tx.getId(), now));
+            return null;
         }
-        if (!"PENDING".equals(tx.getStatus())) return statusOf(tx);
-        return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "PENDING", false, null, tx.getExpiresAt(),
-                bakongRes == null ? "Payment not confirmed yet." : bakongRes.path("responseMessage").asString("Payment not received yet."));
+        PaymentStatusDto result = null;
+        for (var answer : answers.entrySet()) {
+            PaymentTransaction open = answer.getKey();
+            PaymentStatusDto settled = settle(open, answer.getValue());
+            if (open == tx) result = settled;
+            else transactionTemplate.executeWithoutResult(status ->
+                    transactionRepository.planCheck(open.getId(), nextCheck(open.getCreatedAt(), now)));
+        }
+        return result;
+    }
+
+    /** False when the list address does not work here, for example behind a relay that does not know it. */
+    private boolean askForList(Map<PaymentTransaction, JsonNode> answers) {
+        JsonNode list;
+        try {
+            list = bakongClient.checkTransactionsByMd5(answers.keySet().stream().map(PaymentTransaction::getMd5).toList());
+        } catch (HttpClientErrorException.TooManyRequests ex) {
+            throw ex;
+        } catch (HttpClientErrorException ex) {
+            list = null;
+        }
+        if (list != null && isLimit(list)) throw new BankLimit();
+        if (list == null || !list.path("data").isArray()) {
+            log.warn("Bakong's list check does not work here. Payments are checked one by one.");
+            listWorks = false;
+            budget.addOne();
+            return false;
+        }
+        Map<String, JsonNode> byMd5 = new HashMap<>();
+        list.path("data").forEach(row -> byMd5.put(row.path("md5").asString(""), row));
+        answers.replaceAll((open, none) -> byMd5.get(open.getMd5()));
+        answers.values().removeIf(Objects::isNull);
+        return true;
+    }
+
+    private static JsonNode requireClear(JsonNode answer) {
+        if (answer != null && isLimit(answer)) throw new BankLimit();
+        if (!paid(answer) && !notPaid(answer)) throw new IllegalStateException("unclear answer");
+        return answer;
+    }
+
+    private static boolean isLimit(JsonNode answer) {
+        return answer.path("responseCode").asInt(-1) != 0
+                && answer.path("responseMessage").asString("").toLowerCase(Locale.ROOT).contains("limit");
+    }
+
+    private static final class BankLimit extends RuntimeException {
+    }
+
+    private PaymentStatusDto settle(PaymentTransaction tx, JsonNode answer) {
+        if (paid(answer)) {
+            if (matchesPayment(tx, answer.path("data"), bakongProperties.getAccountId())) return activate(tx, answer.toString());
+            log.error("Bakong reports payment {} as paid, but the details do not match. It needs a manual check.", tx.getId());
+            return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "FAILED", false, null, tx.getExpiresAt(),
+                    "Payment details missing or inconsistent.", null);
+        }
+        // Only a clear "not paid" may close a payment.
+        if ("PENDING".equals(tx.getStatus()) && notPaid(answer) && !tx.getExpiresAt().isAfter(OffsetDateTime.now())) {
+            transactionTemplate.executeWithoutResult(status -> transactionRepository.expirePending(tx.getId()));
+        }
+        return reload(tx);
+    }
+
+    /** One payment has a responseCode; a row of a list has a status. */
+    private static boolean paid(JsonNode answer) {
+        return answer != null && ("SUCCESS".equals(answer.path("status").asString(""))
+                || answer.path("responseCode").isIntegralNumber() && answer.path("responseCode").asInt() == 0);
     }
 
     /** Bakong answers responseCode 1 with errorCode 1 (transaction not found) or 3 (transaction failed). */
-    private static boolean notPaid(JsonNode response) {
-        if (response == null || response.path("responseCode").asInt(-1) != 1) return false;
-        int error = response.path("errorCode").asInt(-1);
-        return error == 1 || error == 3;
+    private static boolean notPaid(JsonNode answer) {
+        if (answer == null) return false;
+        if ("NOT_FOUND".equals(answer.path("status").asString(""))) return true;
+        int error = answer.path("errorCode").asInt(-1);
+        return answer.path("responseCode").asInt(-1) == 1 && (error == 1 || error == 3);
     }
 
-    /** Finds payments whose buyer closed the page. Each row is claimed first, so several pods never check it together. */
-    public void checkUnfinishedPayments() {
-        if (bakongProperties.isMockMode() || !bakongProperties.isEnabled()
-                || bakongProperties.getToken() == null || bakongProperties.getToken().isBlank()) return;
-        OffsetDateTime now = OffsetDateTime.now();
-        for (PaymentTransaction tx : transactionRepository.findDueForCheck(now, now.minusDays(CHECK_DAYS), Limit.of(CHECK_BATCH))) {
-            Integer claimed = transactionTemplate.execute(status ->
-                    transactionRepository.claimCheck(tx.getId(), now, nextCheck(tx, now)));
-            if (claimed == null || claimed != 1) continue;
-            try {
-                if (checkWithBakong(tx).subscriptionActivated()) log.info("Payment {} was confirmed by the background check", tx.getId());
-            } catch (RuntimeException ex) {
-                // Bakong is probably down. Every open payment stays open and is tried again later.
-                log.warn("Payment check stopped at payment {}: {}", tx.getId(), ex.getClass().getSimpleName());
-                return;
-            }
+    /** Often while the QR code can be paid, then less. The server stops {@value #CHECK_DAYS} days after checkout. */
+    static OffsetDateTime nextCheck(OffsetDateTime createdAt, OffsetDateTime now) {
+        for (int seconds : CHECK_AT) {
+            if (createdAt.plusSeconds(seconds).isAfter(now.plusSeconds(5))) return createdAt.plusSeconds(seconds);
         }
-    }
-
-    /** Often at first, then less. The server stops {@value #CHECK_DAYS} days after checkout; the buyer can still ask for a check. */
-    static OffsetDateTime nextCheck(PaymentTransaction tx, OffsetDateTime now) {
-        // The QR code may still be paid just after it was made, also when the buyer cancelled.
-        if (tx.getCreatedAt().plusMinutes(15).isAfter(now)) return now.plusMinutes(1);
-        if ("EXPIRED".equals(tx.getStatus())) {
-            return now.plusHours(tx.getExpiresAt().plusDays(7).isAfter(now) ? 6 : 24);
-        }
-        if (tx.getCreatedAt().plusHours(2).isAfter(now)) return now.plusMinutes(5);
-        return now.plusMinutes(30);
+        return now.plusDays(1);
     }
 
     static boolean matchesPayment(PaymentTransaction tx, JsonNode data, String merchant) {
         JsonNode amount = data.path("amount");
         return merchant != null && !merchant.isBlank() && merchant.trim().equals(data.path("toAccountId").asString(""))
                 && tx.getCurrency().equalsIgnoreCase(data.path("currency").asString(""))
-                && amount.isNumber() && Double.isFinite(amount.asDouble()) && tx.getAmount() > 0
-                && amount.decimalValue().compareTo(java.math.BigDecimal.valueOf(tx.getAmount())) == 0;
+                && tx.getAmount() > 0 && sameAmount(amount, tx.getAmount());
+    }
+
+    /** Bakong's document calls the amount text but shows a number. */
+    private static boolean sameAmount(JsonNode amount, double expected) {
+        if (!amount.isNumber() && !amount.isString()) return false;
+        try {
+            return new BigDecimal(amount.asString()).compareTo(BigDecimal.valueOf(expected)) == 0;
+        } catch (NumberFormatException ex) {
+            return false;
+        }
     }
 
     private PaymentStatusDto activate(PaymentTransaction tx, String response) {
@@ -279,6 +377,7 @@ public class BillingService {
     private PaymentStatusDto statusOf(PaymentTransaction tx) {
         boolean paid = "PAID".equals(tx.getStatus());
         return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), tx.getStatus(), paid, tx.getPaidAt(),
-                tx.getExpiresAt(), paid ? "Payment verified." : "Payment status: " + tx.getStatus());
+                tx.getExpiresAt(), paid ? "Payment verified." : "Payment status: " + tx.getStatus(),
+                !paid && budget.usedUp() ? "BANK_LIMIT" : null);
     }
 }

@@ -38,14 +38,40 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     List<PaymentTransaction> findDueForCheck(
             @Param("now") OffsetDateTime now, @Param("oldest") OffsetDateTime oldest, Limit limit);
 
+    /** Every payment that can still turn out to be paid. They travel along in a request that is sent anyway. */
+    @Query("""
+            SELECT t FROM PaymentTransaction t
+            WHERE t.createdAt > :oldest AND t.status IN ('PENDING', 'EXPIRED')
+            ORDER BY t.nextCheckAt ASC NULLS FIRST, t.id ASC
+            """)
+    List<PaymentTransaction> findOpen(@Param("oldest") OffsetDateTime oldest, Limit limit);
+
     /** Only one pod wins the row. */
     @Modifying(clearAutomatically = true)
     @Query("""
-            UPDATE PaymentTransaction t SET t.nextCheckAt = :next
+            UPDATE PaymentTransaction t SET t.nextCheckAt = :next, t.lastCheckedAt = :now, t.checkCount = t.checkCount + 1
             WHERE t.id = :id AND t.status IN ('PENDING', 'EXPIRED')
               AND (t.nextCheckAt IS NULL OR t.nextCheckAt <= :now)
             """)
     int claimCheck(@Param("id") Long id, @Param("now") OffsetDateTime now, @Param("next") OffsetDateTime next);
+
+    /** The buyer asks before the next planned check. One buyer cannot use up the requests of everybody. */
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE PaymentTransaction t SET t.nextCheckAt = :next, t.lastCheckedAt = :now, t.checkCount = t.checkCount + 1
+            WHERE t.id = :id AND t.status IN ('PENDING', 'EXPIRED') AND t.checkCount < :most
+              AND (t.lastCheckedAt IS NULL OR t.lastCheckedAt <= :before)
+            """)
+    int claimForBuyer(@Param("id") Long id, @Param("now") OffsetDateTime now, @Param("before") OffsetDateTime before,
+                      @Param("most") int most, @Param("next") OffsetDateTime next);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE PaymentTransaction t SET t.nextCheckAt = :at WHERE t.id = :id AND t.nextCheckAt > :at AND t.status IN ('PENDING', 'EXPIRED')")
+    int checkSooner(@Param("id") Long id, @Param("at") OffsetDateTime at);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE PaymentTransaction t SET t.nextCheckAt = :next WHERE t.id = :id AND t.status IN ('PENDING', 'EXPIRED')")
+    int planCheck(@Param("id") Long id, @Param("next") OffsetDateTime next);
 
     @Modifying(clearAutomatically = true)
     @Query("""

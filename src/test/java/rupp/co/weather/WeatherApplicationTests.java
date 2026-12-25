@@ -57,6 +57,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.client.ResourceAccessException;
 import javax.sql.DataSource;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -183,7 +184,28 @@ class WeatherApplicationTests {
         settings.setEnabled(true);
         settings.setToken("test-only");
         settings.setAccountId("shop@test");
-        return new BillingService(plans, paidPlans, payments, bakong, settings, transactions, mock(ObjectProvider.class));
+        settings.setRequestGapSeconds(0);
+        return new BillingService(plans, paidPlans, payments, bakong, settings, transactions, mock(ObjectProvider.class),
+                new rupp.co.weather.features.billing.service.BakongBudget(db, settings));
+    }
+
+    /** The list answers what the single check would answer, in the shape of Bakong's document. */
+    private void bankKnowsLists() {
+        when(bakong.checkTransactionsByMd5(any())).thenAnswer(call -> {
+            var answer = new ObjectMapper().createObjectNode().put("responseCode", 0);
+            var rows = answer.putArray("data");
+            for (String md5 : call.<List<String>>getArgument(0)) {
+                JsonNode one = bakong.checkTransactionByMd5(md5);
+                var row = rows.addObject().put("md5", md5);
+                if (one != null && one.path("responseCode").asInt(-1) == 0) row.put("status", "SUCCESS").set("data", one.path("data"));
+                else row.put("status", "NOT_FOUND").putNull("data");
+            }
+            return answer;
+        });
+    }
+
+    private int requestsUsed() {
+        return db.queryForObject("SELECT used FROM bakong_budget", Integer.class);
     }
 
     private long buyer() {
@@ -208,6 +230,7 @@ class WeatherApplicationTests {
 
     @AfterEach void removePayments() {
         db.update("DELETE FROM payment_transactions");
+        db.update("UPDATE bakong_budget SET used=0,last_at=NULL,blocked_until=NULL,limit_reached=FALSE");
         db.update("DELETE FROM user_subscriptions");
         db.update("DELETE FROM users WHERE email LIKE '%@example.test'");
     }
@@ -220,13 +243,14 @@ class WeatherApplicationTests {
         when(bakong.checkTransactionByMd5(any())).thenReturn(BANK_NOT_FOUND);
         when(bakong.checkTransactionByMd5("closed")).thenReturn(BANK_PAID);
         assertEquals(3, billing().listPendingPayments(user).size());
+        bankKnowsLists();
         billing().checkUnfinishedPayments();
+        assertEquals(1, requestsUsed(), "one request for all three");
         assertEquals("PAID", paymentStatus("closed"));
         assertEquals("PENDING", paymentStatus("older-release"));
         assertEquals("PRO_FARM", billing().getEffectivePlan(user).getCode());
         assertEquals(30, paidDays(user), 0.01);
         assertEquals(2, billing().listPendingPayments(user).size());
-        verify(bakong, never()).checkTransactionByMd5("not-due");
         billing().checkUnfinishedPayments();
         verify(bakong, times(1)).checkTransactionByMd5("closed");
         verify(bakong, times(1)).checkTransactionByMd5("older-release");
@@ -240,12 +264,13 @@ class WeatherApplicationTests {
         payment(user, "too-old", "EXPIRED", "-40 days", "-39 days", "-1 minute");
         when(bakong.checkTransactionByMd5(any())).thenReturn(BANK_PAID);
         when(bakong.checkTransactionByMd5("never-paid")).thenReturn(BANK_NOT_FOUND);
+        bankKnowsLists();
         billing().checkUnfinishedPayments();
         assertEquals("PAID", paymentStatus("last-minute"));
         assertEquals("EXPIRED", paymentStatus("never-paid"));
         assertEquals("PAID", paymentStatus("late"));
         verify(bakong, never()).checkTransactionByMd5("too-old");
-        assertEquals("PAID", billing().verifyPayment(user, "too-old").status(), "the buyer can still ask");
+        assertEquals("PAID", billing().verifyPayment(user, "too-old", true).status(), "the buyer can still ask");
     }
 
     @Test void anUnreachableOrUnclearBakongNeverClosesAPayment() {
@@ -257,6 +282,7 @@ class WeatherApplicationTests {
             billing().checkUnfinishedPayments();
             assertEquals("PENDING", paymentStatus("outage"));
             db.update("UPDATE payment_transactions SET next_check_at=now()-interval '1 second'");
+            db.update("UPDATE bakong_budget SET blocked_until=NULL");
         }
         billing().checkUnfinishedPayments();
         assertEquals("PAID", paymentStatus("outage"));
@@ -290,6 +316,7 @@ class WeatherApplicationTests {
         assertFalse(billing().cancelPayment(user, "unwanted").subscriptionActivated());
         assertEquals("EXPIRED", paymentStatus("unwanted"));
         assertEquals("EXPIRED", billing().cancelPayment(user, "bank-down").status());
+        db.update("UPDATE bakong_budget SET blocked_until=NULL");
         assertEquals("FAILED", billing().cancelPayment(user, "mismatch").status());
         assertEquals("PENDING", paymentStatus("mismatch"), "a person must look at this one");
         assertNull(billing().getActiveSubscription(user));
@@ -305,13 +332,84 @@ class WeatherApplicationTests {
         assertEquals(60, paidDays(user), 0.01);
     }
 
+    /** 25 December 2026: the page asked Bakong every 3 seconds, used up the day, and a paid plan did not start. */
+    @Test void thePageDoesNotUseUpTheDayAndALimitOnlyDelaysThePlan() {
+        long user = buyer();
+        payment(user, "watched", "PENDING", "0 seconds", "1 day", "15 seconds");
+        when(bakong.checkTransactionByMd5("watched")).thenReturn(bakongAnswer(
+                "{\"responseCode\":1,\"responseMessage\":\"Daily request limit of 100 exceeded. Please try again tomorrow.\"}")).thenReturn(BANK_PAID);
+        var billing = billing();
+        for (int i = 0; i < 50; i++) assertNull(billing.verifyPayment(user, "watched", false).notice());
+        verify(bakong, never()).checkTransactionByMd5(any());
+
+        for (int i = 0; i < 5; i++) {
+            var status = billing.verifyPayment(user, "watched", true);
+            assertEquals("PENDING", status.status());
+            assertEquals("BANK_LIMIT", status.notice());
+            assertFalse(status.message().contains("limit"), "Bakong's own text is not shown");
+        }
+        billing.checkUnfinishedPayments();
+        verify(bakong, times(1)).checkTransactionByMd5("watched");
+
+        // An hour later the limit is over. The buyer has closed the page.
+        db.update("UPDATE bakong_budget SET blocked_until=now()-interval '1 second'");
+        billing.checkUnfinishedPayments();
+        assertEquals("PAID", paymentStatus("watched"));
+        assertEquals("PRO_FARM", billing.getEffectivePlan(user).getCode());
+    }
+
+    @Test void theLastRequestsOfTheDayAreKeptForBuyersWhoSayTheyPaid() {
+        long user = buyer();
+        payment(user, "one", "PENDING", "-1 minute", "1 day", "-1 minute");
+        when(bakong.checkTransactionByMd5("one")).thenReturn(BANK_NOT_FOUND);
+        db.update("UPDATE bakong_budget SET day=?,used=80", LocalDate.now(java.time.ZoneId.of("Asia/Phnom_Penh")));
+        billing().checkUnfinishedPayments();
+        verify(bakong, never()).checkTransactionByMd5(any());
+        for (int i = 0; i < 3; i++) billing().verifyPayment(user, "one", true);
+        verify(bakong, times(1)).checkTransactionByMd5("one");
+        db.update("UPDATE bakong_budget SET used=100");
+        db.update("UPDATE payment_transactions SET last_checked_at=now()-interval '1 hour'");
+        assertEquals("BANK_LIMIT", billing().verifyPayment(user, "one", true).notice());
+        verify(bakong, times(1)).checkTransactionByMd5("one");
+        db.update("UPDATE bakong_budget SET day=day-1");
+        assertNull(billing().verifyPayment(user, "one", true).notice());
+        assertEquals(1, requestsUsed(), "a new day starts from zero");
+    }
+
+    @Test void aPressJustAfterACheckIsAnsweredSoon() {
+        long user = buyer();
+        payment(user, "impatient", "PENDING", "-4 minutes", "1 day", "3 minutes");
+        db.update("UPDATE payment_transactions SET last_checked_at=now()-interval '2 seconds',check_count=5");
+        when(bakong.checkTransactionByMd5("impatient")).thenReturn(BANK_PAID);
+        assertEquals("PENDING", billing().verifyPayment(user, "impatient", true).status());
+        verify(bakong, never()).checkTransactionByMd5(any());
+        assertEquals(18, db.queryForObject("SELECT extract(epoch FROM next_check_at-now()) FROM payment_transactions", Double.class), 3);
+        db.update("UPDATE payment_transactions SET next_check_at=now()-interval '1 second'");
+        assertTrue(billing().verifyPayment(user, "impatient", false).subscriptionActivated());
+    }
+
+    @Test void withoutAListCheckPaymentsAreStillFoundOneByOne() {
+        long user = buyer();
+        payment(user, "a", "PENDING", "-5 minutes", "1 day", "-2 minutes");
+        payment(user, "b", "PENDING", "-5 minutes", "1 day", "-1 minute");
+        when(bakong.checkTransactionByMd5(any())).thenReturn(BANK_PAID);
+        when(bakong.checkTransactionsByMd5(any())).thenThrow(org.springframework.web.client.HttpClientErrorException.create(
+                org.springframework.http.HttpStatus.NOT_FOUND, "", new org.springframework.http.HttpHeaders(), new byte[0], null));
+        var billing = billing();
+        billing.checkUnfinishedPayments();
+        assertEquals("PAID", paymentStatus("a"));
+        billing.checkUnfinishedPayments();
+        assertEquals("PAID", paymentStatus("b"));
+        verify(bakong, times(1)).checkTransactionsByMd5(any());
+    }
+
     @Test void renewingWithTenDaysLeftGivesFortyDays() {
         long user = buyer();
         db.update("INSERT INTO user_subscriptions(user_id,plan_code,status,starts_at,expires_at,created_at) "
                 + "VALUES (?,'PRO_FARM','ACTIVE',now()-interval '20 days',now()+interval '10 days',now())", user);
         payment(user, "renewal", "PENDING", "-1 minute", "1 day", "1 minute");
         when(bakong.checkTransactionByMd5("renewal")).thenReturn(BANK_PAID);
-        assertTrue(billing().verifyPayment(user, "renewal").subscriptionActivated());
+        assertTrue(billing().verifyPayment(user, "renewal", true).subscriptionActivated());
         assertEquals(40, paidDays(user), 0.01);
         assertEquals("PRO_FARM", billing().getEffectivePlan(user).getCode());
     }
@@ -321,6 +419,7 @@ class WeatherApplicationTests {
         payment(user, "first", "PENDING", "-1 minute", "1 day", "-1 minute");
         payment(user, "second", "PENDING", "-1 minute", "1 day", "-1 minute");
         when(bakong.checkTransactionByMd5(any())).thenReturn(BANK_PAID);
+        bankKnowsLists();
         var service = billing();
         try (var pool = Executors.newFixedThreadPool(8)) {
             var start = new CountDownLatch(1);
@@ -330,7 +429,7 @@ class WeatherApplicationTests {
                 runs.add(pool.submit(() -> {
                     start.await(5, TimeUnit.SECONDS);
                     if (run % 2 == 0) service.checkUnfinishedPayments();
-                    else service.verifyPayment(user, run % 4 == 1 ? "first" : "second");
+                    else service.verifyPayment(user, run % 4 == 1 ? "first" : "second", run > 4);
                     return null;
                 }));
             }
@@ -840,12 +939,13 @@ class WeatherApplicationTests {
 
         // The bank reports the Farmer Pro price: not enough for Business.
         when(bakong.checkTransactionByMd5(code)).thenReturn(BANK_PAID);
-        assertFalse(billing.verifyPayment(id, code).subscriptionActivated());
+        assertFalse(billing.verifyPayment(id, code, true).subscriptionActivated());
         assertEquals("PRO_FARM", billing.getEffectivePlan(id).getCode());
 
         when(bakong.checkTransactionByMd5(code)).thenReturn(bakongAnswer(
                 "{\"responseCode\":0,\"data\":{\"toAccountId\":\"shop@test\",\"currency\":\"USD\",\"amount\":10}}"));
-        assertTrue(billing.verifyPayment(id, code).subscriptionActivated());
+        db.update("UPDATE payment_transactions SET last_checked_at=now()-interval '1 hour'");
+        assertTrue(billing.verifyPayment(id, code, true).subscriptionActivated());
         assertEquals("BUSINESS", billing.getEffectivePlan(id).getCode(), "the better plan counts, not the one that ends last");
         assertEquals("BUSINESS", billing.getActiveSubscription(id).getPlanCode());
         var made = apiKeys.create(id, "Paid");
