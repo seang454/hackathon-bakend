@@ -52,14 +52,24 @@ dependencies {
 	testAnnotationProcessor 'org.projectlombok:lombok'
 }
 
-tasks.named('jar') {
-	enabled = false
-}
-
 // Mockito inline mocks need instrumentation even when the JVM disallows dynamic attach.
 configurations {
     mockitoAgent
 }
+
+tasks.named('jar') {
+	enabled = false
+}
+
+// 'gradlew dependencies' reads only the descriptions. This one also downloads the files, so that
+// the Docker build and GitHub can keep them, and the build after it needs no download.
+tasks.register('downloadDependencies') {
+	def classpaths = ['compileClasspath', 'annotationProcessor', 'runtimeClasspath', 'productionRuntimeClasspath',
+			'testCompileClasspath', 'testAnnotationProcessor', 'testRuntimeClasspath', 'mockitoAgent']
+			.collect { configurations.named(it) }
+	doLast { classpaths.each { it.get().files } }
+}
+
 dependencies {
     mockitoAgent('org.mockito:mockito-core') { transitive = false }
 }
