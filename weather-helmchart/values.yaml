@@ -196,6 +196,8 @@ backend:
     alertsFloodEnabled: "false"
     alertsEmergencyBypassEnabled: "false"
     alertsAiContentEnabled: "false"
+    alertsAiExplanationEnabled: "true"
+    alertsAiExplanationDailyMax: "200"
     telegramEnabled: "true"
     mailEnabled: "true"
     mailHost: "smtp.gmail.com"

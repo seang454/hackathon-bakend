@@ -2,6 +2,7 @@ package rupp.co.weather.features.alerts.safety;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import rupp.co.weather.features.alerts.domain.WeatherAlert;
 import rupp.co.weather.features.alerts.safety.AlertEvidence.Kind;
 import rupp.co.weather.features.alerts.safety.AlertMessageRenderer.Content;
 
@@ -48,7 +49,37 @@ public class AlertAiGuardrail {
             "ទឹកជំនន់", "ព្យុះ", "ថ្នាំសម្លាប់", "ជីអ៊ុយរ៉េ", "អ៊ុយរ៉េ", "ជីគីមី", "កម្រិតប្រើ", "លីត្រ", "គីឡូក្រាម", "ធានា", "សុវត្ថិភាពទាំងស្រុង",
             "ម្ភៃ", "សាមសិប", "សែសិប", "ហាសិប", "ហុកសិប", "ចិតសិប", "ប៉ែតសិប", "កៅសិប", "មួយរយ", "មួយពាន់");
 
+    /** An explanation knows only the alert, so it may not speak about the future, medicine, or whether a place is safe. */
+    private static final Pattern UNKNOWABLE = words("tomorrow", "tonight", "yesterday", "next week", "all week", "all day", "soon", "will (?:end|stop|last|continue|get|become|rise|drop|clear)",
+            "medicines?", "medication\\w*", "drugs?", "tablets?", "pills?", "paracetamol", "ibuprofen", "aspirin", "chemicals?", "(?:is|are|it's) safe", "no (?:risk|danger)", "harmless");
+    private static final List<String> UNKNOWABLE_KH = List.of("ស្អែក", "យប់នេះ", "ម្សិលមិញ", "សប្តាហ៍", "សប្ដាហ៍", "ពេញមួយថ្ងៃ", "ថ្នាំ", "គីមី", "មានសុវត្ថិភាព", "គ្មានហានិភ័យ", "គ្មានគ្រោះ");
+    private static final Pattern MARKUP = Pattern.compile("[<>*#`\\[\\]{}|]|https?:|www\\.|@");
+
     private final AlertLocationResolver locations;
+
+    /**
+     * The explanation stands below the fixed text and stays when the alert is refreshed with a newer value, so it may
+     * contain no digits at all. Empty when it may be shown, otherwise a short reason for the log.
+     */
+    public Optional<String> rejectExplanation(String en, String kh, WeatherAlert a) {
+        if (blank(en) || en.length() > MAX_LENGTH || KHMER.matcher(en).find()) return Optional.of("bad_english_field");
+        if (blank(kh) || kh.length() > MAX_LENGTH || !KHMER.matcher(kh).find()) return Optional.of("bad_khmer_field");
+        String both = normalizeDigits(en + "\n" + kh);
+        if (NUMBER.matcher(both).find()) return Optional.of("unsupported_number");
+        if (MARKUP.matcher(both).find()) return Optional.of("markup");
+        for (var p : locations.provinces()) {
+            if (mentions(en, p.nameEn()) && !a.getLocationNameEn().contains(p.nameEn())) return Optional.of("wrong_location");
+            if (mentions(kh, p.nameKh()) && !a.getLocationNameKh().contains(p.nameKh())) return Optional.of("wrong_location");
+        }
+        var places = PLACE_EN.matcher(en);
+        while (places.find()) if (!a.getLocationNameEn().contains(places.group(1))) return Optional.of("wrong_location");
+        if (SEVERITY_WORD.matcher(en).find()) return Optional.of("wrong_severity");
+        if (ALARM.matcher(en).find() || containsAny(kh, ALARM_KH)) return Optional.of("exaggerated");
+        if (OBSERVED.matcher(en).find() || containsAny(kh, OBSERVED_KH)) return Optional.of("estimate_called_observation");
+        if (FORBIDDEN.matcher(en).find() || containsAny(kh, FORBIDDEN_KH)
+                || UNKNOWABLE.matcher(en).find() || containsAny(kh, UNKNOWABLE_KH)) return Optional.of("unsupported_claim");
+        return Optional.empty();
+    }
 
     /** Empty when the AI text may be used, otherwise a short reason for the log. */
     public Optional<String> reject(Content ai, Content facts, AlertEvidence e) {

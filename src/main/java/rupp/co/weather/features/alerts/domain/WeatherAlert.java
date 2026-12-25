@@ -7,6 +7,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Transient;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -151,4 +152,16 @@ public class WeatherAlert {
     @JsonIgnore
     @Column(name = "evidence_json")
     private String evidenceJson;
+
+    /** Written only by AlertExplainer, so refreshing the alert can never overwrite or blank them. */
+    @Column(name = "explanation_en", insertable = false, updatable = false)
+    private String explanationEn;
+
+    @Column(name = "explanation_kh", insertable = false, updatable = false)
+    private String explanationKh;
+
+    /** Set while an alert is being raised: ask for an AI explanation if it is going to be sent. */
+    @JsonIgnore
+    @Transient
+    private boolean explain;
 }

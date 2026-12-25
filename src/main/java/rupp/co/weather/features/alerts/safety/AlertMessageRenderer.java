@@ -291,6 +291,8 @@ public class AlertMessageRenderer {
         s.append(en ? "What is happening: " : "ស្ថានភាព៖ ").append(en ? a.getHappeningEn() : a.getHappeningKh()).append('\n');
         s.append(en ? "Possible effect: " : "ផលប៉ះពាល់ដែលអាចកើតមាន៖ ").append(en ? a.getImpactEn() : a.getImpactKh()).append('\n');
         s.append(en ? "What to do: " : "អ្វីដែលគួរធ្វើ៖ ").append(en ? a.getSolutionEn() : a.getSolutionKh()).append("\n\n");
+        String explanation = en ? a.getExplanationEn() : a.getExplanationKh();
+        if (explanation != null) s.append("💡 ").append(explanationTitle(en)).append(en ? ": " : "៖ ").append(explanation).append("\n\n");
         s.append("🕒 ").append(timeLine(a, en)).append('\n');
         s.append("🛰 ").append(sourceLine(a, en)).append('\n');
         s.append("🗺 ").append(scopeLine(a, en)).append('\n');
@@ -303,14 +305,20 @@ public class AlertMessageRenderer {
     public static String html(WeatherAlert a, boolean en) {
         AlertType type = AlertType.valueOf(a.getAlertType());
         AlertSeverity severity = AlertSeverity.valueOf(a.getSeverity());
+        String explanation = en ? a.getExplanationEn() : a.getExplanationKh();
         String body = block("#fcf5e6", "#f0ddb3", "#7a5400", en ? "What is happening" : "ស្ថានភាព", en ? a.getHappeningEn() : a.getHappeningKh())
                 + block("#f4f7f8", "#e1eaec", "#46595f", en ? "Possible effect" : "ផលប៉ះពាល់ដែលអាចកើតមាន", en ? a.getImpactEn() : a.getImpactKh())
                 + block("#e8f5ef", "#c5e6d6", "#1e6b42", en ? "What to do" : "អ្វីដែលគួរធ្វើ", en ? a.getSolutionEn() : a.getSolutionKh())
+                + (explanation == null ? "" : block("#f3f1fb", "#d9d3f0", "#4b3f8f", "💡 " + explanationTitle(en), explanation))
                 + "<p style=\"margin:16px 0 0;font-size:13px;line-height:1.7;color:#46595f;\">"
                 + esc(timeLine(a, en)) + "<br>" + esc(sourceLine(a, en)) + "<br>" + esc(scopeLine(a, en))
                 + (a.isAiAnalyzed() ? "<br>" + (en ? "Advice wording by AI, checked automatically" : "ពាក្យណែនាំដោយ AI ដែលបានត្រួតពិនិត្យស្វ័យប្រវត្តិ") : "")
                 + "</p>" + disclaimerHtml();
         return page(en, title(a.getMetric(), type, en), en ? a.getLocationNameEn() : a.getLocationNameKh(), severity.label(en), body);
+    }
+
+    private static String explanationTitle(boolean en) {
+        return en ? "AI explanation (it can be wrong)" : "ការពន្យល់ដោយ AI (អាចមានកំហុស)";
     }
 
     private static String disclaimerHtml() {

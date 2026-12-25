@@ -97,6 +97,8 @@ config:
   alertsFloodEnabled: "false"
   alertsEmergencyBypassEnabled: "false"
   alertsAiContentEnabled: "false"
+  alertsAiExplanationEnabled: "false"
+  alertsAiExplanationDailyMax: "200"
   telegramEnabled: "false"
   mailEnabled: "false"
   mailHost: "smtp.gmail.com"

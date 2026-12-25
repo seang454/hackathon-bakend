@@ -32,6 +32,11 @@ public class AlertSafetyProperties {
     private boolean emergencyBypassEnabled = false;
     /** AI wording for personal farm advice. The guardrail applies whenever this is on. */
     private boolean aiContentEnabled = false;
+    /** A short AI explanation below public alerts. It never changes, delays for long, or stops the alert itself. */
+    private boolean aiExplanationEnabled = false;
+    /** AI requests for explanations per Cambodian day, for all users together. */
+    private int aiExplanationDailyMax = 200;
+    private Duration aiExplanationMaxWait = Duration.ofSeconds(45);
 
     private Duration observationMaxAge = Duration.ofMinutes(90);
     private Duration modelEstimateMaxAge = Duration.ofMinutes(90);

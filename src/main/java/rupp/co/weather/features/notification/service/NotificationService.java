@@ -241,15 +241,20 @@ public class NotificationService {
         return logRepository.findRecentForUser(userId, PageRequest.of(0, 50));
     }
 
-    /** Works through the queue one delivery at a time; SKIP LOCKED keeps other instances off the same row. */
+    /**
+     * Works through the queue one delivery at a time; SKIP LOCKED keeps other instances off the same row.
+     * An alert whose AI explanation is still being written waits, but only until explanation_due_at.
+     */
     @Scheduled(fixedDelay = 10000)
     public void drainDeliveries() {
         abandonUnconfirmed();
         for (int i = 0; i < 30; i++) {
             var claimed = jdbc.query("""
                     UPDATE alert_deliveries SET state = 'SENDING', due_at = now() + interval '5 minutes', attempts = attempts + 1
-                    WHERE id = (SELECT id FROM alert_deliveries WHERE state = 'PENDING' AND due_at <= now()
-                                ORDER BY due_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+                    WHERE id = (SELECT d.id FROM alert_deliveries d WHERE d.state = 'PENDING' AND d.due_at <= now()
+                                AND NOT EXISTS (SELECT 1 FROM weather_alerts a WHERE a.id = d.alert_id
+                                                AND a.explanation_state IN ('PENDING', 'ASKING') AND a.explanation_due_at > now())
+                                ORDER BY d.due_at, d.id LIMIT 1 FOR UPDATE SKIP LOCKED)
                     RETURNING id, alert_id, subscription_id, attempts
                     """, (rs, row) -> new Claim(rs.getLong(1), rs.getLong(2), rs.getLong(3), rs.getInt(4)));
             if (claimed.isEmpty()) return;

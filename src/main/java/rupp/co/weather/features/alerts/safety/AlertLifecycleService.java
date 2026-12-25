@@ -24,6 +24,7 @@ public class AlertLifecycleService {
 
     private final JdbcTemplate jdbc;
     private final WeatherAlertRepository alerts;
+    private final AlertSafetyProperties properties;
 
     public record IncidentKey(String locationCode, String metric, long userId, String cropCode, long ruleId) {
         public static IncidentKey of(WeatherAlert a) {
@@ -79,6 +80,10 @@ public class AlertLifecycleService {
         if (notify) {
             if (existing != null) close(existing, AlertLifecycle.SUPERSEDED, "NEWER_ALERT");
             alerts.saveAndFlush(alert);
+            if (alert.isExplain()) {
+                jdbc.update("UPDATE weather_alerts SET explanation_state = 'PENDING', explanation_due_at = now() + ? * interval '1 second' WHERE id = ?",
+                        properties.getAiExplanationMaxWait().toSeconds(), alert.getId());
+            }
             for (Long subscription : subscriptionIds) {
                 jdbc.update("INSERT INTO alert_deliveries(alert_id, subscription_id) VALUES (?, ?) ON CONFLICT DO NOTHING",
                         alert.getId(), subscription);
@@ -87,6 +92,11 @@ public class AlertLifecycleService {
         } else if (existing != null) {
             alert.setId(existing.getId());
             alert.setTriggeredAt(existing.getTriggeredAt());
+            // The explanation was written for the earlier severity.
+            if (!existing.getSeverity().equals(alert.getSeverity())) {
+                jdbc.update("UPDATE weather_alerts SET explanation_state = 'NONE', explanation_en = NULL, explanation_kh = NULL "
+                        + "WHERE id = ? AND explanation_state IS NOT NULL", existing.getId());
+            }
             alerts.saveAndFlush(alert);
             outcome = Outcome.REFRESHED;
         } else {
