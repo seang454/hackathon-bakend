@@ -178,14 +178,20 @@ class WeatherApplicationTests {
             "{\"responseCode\":0,\"data\":{\"toAccountId\":\"shop@test\",\"currency\":\"USD\",\"amount\":2.99}}");
     private static final JsonNode BANK_NOT_FOUND = bakongAnswer("{\"responseCode\":1,\"errorCode\":1,\"data\":null}");
 
-    @SuppressWarnings("unchecked")
     private BillingService billing() {
+        return billing(null);
+    }
+
+    @SuppressWarnings("unchecked")
+    private BillingService billing(NotificationService messages) {
         var settings = new BakongProperties();
         settings.setEnabled(true);
         settings.setToken("test-only");
         settings.setAccountId("shop@test");
         settings.setRequestGapSeconds(0);
-        return new BillingService(plans, paidPlans, payments, bakong, settings, transactions, mock(ObjectProvider.class),
+        ObjectProvider<NotificationService> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(messages);
+        return new BillingService(plans, paidPlans, payments, bakong, settings, transactions, provider,
                 new rupp.co.weather.features.billing.service.BakongBudget(db, settings));
     }
 
@@ -376,34 +382,189 @@ class WeatherApplicationTests {
         assertEquals(1, requestsUsed(), "a new day starts from zero");
     }
 
-    @Test void nobodyGetsAQrCodeWhileBakongCannotConfirmPayments() {
-        long user = buyer();
+    private static final JsonNode BANK_LIMIT = bakongAnswer(
+            "{\"responseCode\":1,\"responseMessage\":\"Daily request limit of 100 exceeded. Please try again tomorrow.\"}");
+    private static final rupp.co.weather.features.billing.dto.CheckoutRequestDto PRO =
+            new rupp.co.weather.features.billing.dto.CheckoutRequestDto("PRO_FARM");
+
+    private void bakongIsBlocked() {
+        db.update("UPDATE bakong_budget SET limit_reached=TRUE,blocked_until=now()+interval '1 hour'");
+    }
+
+    private void thePauseIsOver() {
+        db.update("UPDATE bakong_budget SET blocked_until=now()-interval '1 second'");
+        db.update("UPDATE payment_transactions SET last_checked_at=now()-interval '1 hour',next_check_at=now()-interval '1 second'");
+    }
+
+    private void qrCodes(String... md5) {
         when(bakong.generateKhqr(anyDouble(), any(), any(), any(), any())).thenReturn("qr");
-        when(bakong.md5Hex("qr")).thenReturn("fresh");
-        var order = new rupp.co.weather.features.billing.dto.CheckoutRequestDto("PRO_FARM");
+        when(bakong.md5Hex("qr")).thenReturn(md5[0], java.util.Arrays.copyOfRange(md5, 1, md5.length));
+    }
+
+    /** 25 December 2026: nobody could buy a plan for the rest of the day. */
+    @Test void aBuyerCanStillPayWhileBakongIsBlocked() {
+        long user = buyer();
+        qrCodes("first", "second", "third", "tomorrow");
         payment(user, "waiting", "PENDING", "-1 minute", "1 day", "1 day");
         assertNull(billing().listPendingPayments(user).getFirst().notice());
-        db.update("UPDATE bakong_budget SET limit_reached=TRUE,blocked_until=now()+interval '1 hour'");
+        bakongIsBlocked();
         assertEquals("BANK_LIMIT", billing().listPendingPayments(user).getFirst().notice());
 
-        assertTrue(assertThrows(ApiException.class, () -> billing().createKhqrCheckout(user, order)).getMessage().startsWith("BANK_LIMIT"));
+        var checkout = billing().createKhqrCheckout(user, PRO);
+        assertEquals(List.of("first", "qr", "BANK_LIMIT"), List.of(checkout.md5(), checkout.khqrString(), checkout.notice()));
+        assertNull(checkout.buyerPaidAt());
         verify(bakong, never()).checkTransactionByMd5(any());
 
-        // The pause is over, but Bakong still says no.
-        db.update("UPDATE bakong_budget SET blocked_until=now()-interval '1 second'");
-        assertEquals("BANK_LIMIT", billing().listPendingPayments(user).getFirst().notice());
-        when(bakong.checkTransactionByMd5("fresh")).thenReturn(bakongAnswer(
-                "{\"responseCode\":1,\"responseMessage\":\"Daily request limit of 100 exceeded. Please try again tomorrow.\"}"));
-        assertThrows(ApiException.class, () -> billing().createKhqrCheckout(user, order));
-        assertThrows(ApiException.class, () -> billing().createKhqrCheckout(user, order));
-        verify(bakong, times(1)).checkTransactionByMd5("fresh");
-        assertEquals(1, db.queryForObject("SELECT count(*) FROM payment_transactions", Integer.class), "nothing new was saved");
+        // The pause is over, but Bakong still says no. One request is enough to find out.
+        thePauseIsOver();
+        when(bakong.checkTransactionByMd5(any())).thenReturn(BANK_LIMIT);
+        assertEquals("BANK_LIMIT", billing().createKhqrCheckout(user, PRO).notice());
+        assertEquals("BANK_LIMIT", billing().createKhqrCheckout(user, PRO).notice());
+        verify(bakong, times(1)).checkTransactionByMd5(any());
 
         // The next day it answers again.
-        db.update("UPDATE bakong_budget SET blocked_until=now()-interval '1 second'");
-        when(bakong.checkTransactionByMd5("fresh")).thenReturn(BANK_NOT_FOUND);
-        assertNull(billing().createKhqrCheckout(user, order).notice());
-        assertEquals("PENDING", paymentStatus("fresh"));
+        thePauseIsOver();
+        when(bakong.checkTransactionByMd5("tomorrow")).thenReturn(BANK_NOT_FOUND);
+        assertNull(billing().createKhqrCheckout(user, PRO).notice());
+        assertNull(billing().getActiveSubscription(user));
+    }
+
+    private long paymentId(String md5) {
+        return db.queryForObject("SELECT id FROM payment_transactions WHERE md5=?", Long.class, md5);
+    }
+
+    private static boolean ask(NotificationService messages, long payment) {
+        return messages.notifyPaymentToCheck(org.mockito.ArgumentMatchers.eq(payment), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test void whileBakongIsBlockedAPersonIsAskedOnceToLookForTheMoney() throws Exception {
+        long user = buyer();
+        payment(user, "money", "PENDING", "-10 minutes", "1 day", "1 hour");
+        when(bakong.checkTransactionByMd5("money")).thenReturn(BANK_NOT_FOUND);
+        var messages = mock(NotificationService.class);
+        var billing = billing(messages);
+        assertNull(billing.verifyPayment(user, "money", true).buyerPaidAt(), "Bakong answered, so nobody has to look");
+
+        bakongIsBlocked();
+        assertNull(billing.verifyPayment(user, "money", false).buyerPaidAt(), "the open page asks by itself, the buyer said nothing");
+        var said = billing.verifyPayment(user, "money", true);
+        assertNotNull(said.buyerPaidAt());
+        assertEquals("PENDING", said.status());
+        assertEquals(said.buyerPaidAt(), billing.verifyPayment(user, "money", true).buyerPaidAt(), "only the first press counts");
+        assertEquals(said.buyerPaidAt(), billing.listPendingPayments(user).getFirst().buyerPaidAt());
+        assertNull(billing.getActiveSubscription(user), "the buyer's word never starts a plan");
+
+        // Nobody could be reached at first. Later several servers try at the same moment.
+        billing.tellAdministrators();
+        when(ask(messages, paymentId("money"))).thenReturn(true);
+        clearInvocations(messages);
+        try (var pool = Executors.newFixedThreadPool(4)) {
+            List<Future<?>> runs = new ArrayList<>();
+            for (int i = 0; i < 4; i++) runs.add(pool.submit(billing::tellAdministrators));
+            for (var run : runs) run.get(20, TimeUnit.SECONDS);
+        }
+        billing.tellAdministrators();
+        verify(messages, times(1)).notifyPaymentToCheck(org.mockito.ArgumentMatchers.eq(paymentId("money")), org.mockito.ArgumentMatchers.eq(user),
+                org.mockito.ArgumentMatchers.eq("Pro / Farm"), org.mockito.ArgumentMatchers.eq("កសិករ Pro"),
+                org.mockito.ArgumentMatchers.eq("2.99 USD"), any(), org.mockito.ArgumentMatchers.eq(said.buyerPaidAt()));
+        verifyNoMoreInteractions(messages);
+        verify(bakong, times(1)).checkTransactionByMd5("money");
+    }
+
+    @Test void aShortInterruptionOfBakongTellsNobody() {
+        long user = buyer();
+        payment(user, "outage", "PENDING", "-10 minutes", "1 day", "1 hour");
+        when(bakong.checkTransactionByMd5("outage")).thenThrow(new ResourceAccessException("down")).thenReturn(BANK_NOT_FOUND)
+                .thenThrow(new ResourceAccessException("down again"));
+        var messages = mock(NotificationService.class);
+        when(ask(messages, paymentId("outage"))).thenReturn(true);
+        var billing = billing(messages);
+        assertNotNull(billing.verifyPayment(user, "outage", true).buyerPaidAt());
+        billing.tellAdministrators();
+        thePauseIsOver();
+        billing.checkUnfinishedPayments();
+        assertNull(billing.verifyPayment(user, "outage", false).buyerPaidAt(), "Bakong answered that nothing was paid");
+        verifyNoInteractions(messages);
+
+        // This time it stays away.
+        thePauseIsOver();
+        assertNotNull(billing.verifyPayment(user, "outage", true).buyerPaidAt());
+        billing.tellAdministrators();
+        verifyNoInteractions(messages);
+        db.update("UPDATE payment_transactions SET buyer_paid_at=now()-interval '4 minutes'");
+        billing.tellAdministrators();
+        ask(verify(messages, times(1)), paymentId("outage"));
+    }
+
+    @Test void oneBuyerCannotFillThePhonesOfTheAdministrators() {
+        long busy = buyer(), other = buyer();
+        for (int i = 0; i < 5; i++) payment(busy, "busy" + i, "PENDING", "-10 minutes", "1 day", "1 hour");
+        payment(other, "other", "PENDING", "-10 minutes", "1 day", "1 hour");
+        bakongIsBlocked();
+        var messages = mock(NotificationService.class);
+        when(messages.notifyPaymentToCheck(org.mockito.ArgumentMatchers.anyLong(), any(), any(), any(), any(), any(), any())).thenReturn(true);
+        var billing = billing(messages);
+        for (int i = 0; i < 5; i++) billing.verifyPayment(busy, "busy" + i, true);
+        billing.verifyPayment(other, "other", true);
+        for (int i = 0; i < 3; i++) billing.tellAdministrators();
+        verify(messages, times(3)).notifyPaymentToCheck(org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.eq(busy), any(), any(), any(), any(), any());
+        ask(verify(messages, times(1)), paymentId("other"));
+    }
+
+    @Test void aPaymentThatIsLookedForIsShownAgainInsteadOfASecondOne() {
+        long user = buyer();
+        qrCodes("one", "two", "three", "four");
+        bakongIsBlocked();
+        var billing = billing();
+        billing.createKhqrCheckout(user, PRO);
+        billing.verifyPayment(user, "one", true);
+        var again = billing.createKhqrCheckout(user, PRO);
+        assertEquals("one", again.md5());
+        assertNotNull(again.buyerPaidAt());
+        var business = new rupp.co.weather.features.billing.dto.CheckoutRequestDto("BUSINESS");
+        assertEquals("two", billing.createKhqrCheckout(user, business).md5(), "another plan is another payment");
+        assertEquals("three", billing.createKhqrCheckout(buyer(), PRO).md5(), "another buyer too");
+
+        // Pressed by mistake: after a cancel the buyer can start again.
+        var cancelled = billing.cancelPayment(user, "one");
+        assertEquals("EXPIRED", cancelled.status());
+        assertNull(cancelled.buyerPaidAt());
+        assertEquals("four", billing.createKhqrCheckout(user, PRO).md5());
+    }
+
+    @Test void moneyThatIsLookedForStartsThePlanOnceByAPersonOrByBakong() throws Exception {
+        long user = buyer();
+        payment(user, "by-person", "PENDING", "-10 minutes", "1 day", "1 hour");
+        payment(user, "by-bakong", "PENDING", "-10 minutes", "1 day", "1 hour");
+        payment(user, "newer", "PENDING", "-1 minute", "1 day", "1 hour");
+        bakongIsBlocked();
+        var billing = billing();
+        for (String md5 : List.of("by-person", "by-bakong")) assertNotNull(billing.verifyPayment(user, md5, true).buyerPaidAt());
+
+        var boss = register(email(), "a-good-password");
+        db.update("UPDATE users SET role='ROLE_ADMIN' WHERE id=?", boss.userId());
+        var list = new ObjectMapper().readTree(asUser(boss.token(), "GET", "/api/v1/admin/payments").getContentAsString()).path("items");
+        assertEquals(List.of(paymentId("by-bakong"), paymentId("by-person"), paymentId("newer")),
+                List.of(list.path(0).path("id").asLong(), list.path(1).path("id").asLong(), list.path(2).path("id").asLong()), "payments to look at come first");
+        assertTrue(list.path(0).path("buyerPaidAt").isString() && list.path(2).path("buyerPaidAt").isNull());
+
+        assertEquals(204, asUser(boss.token(), "POST", "/api/v1/admin/payments/" + paymentId("by-person") + "/confirm").getStatus());
+        var paid = billing.verifyPayment(user, "by-person", false);
+        assertTrue(paid.subscriptionActivated(), "the buyer's open page sees it");
+        assertNull(paid.buyerPaidAt());
+        assertEquals(30, paidDays(user), 0.01);
+
+        // The next day Bakong answers for the other one, without a person.
+        thePauseIsOver();
+        when(bakong.checkTransactionByMd5(any())).thenReturn(BANK_NOT_FOUND);
+        when(bakong.checkTransactionByMd5("by-bakong")).thenReturn(BANK_PAID);
+        bankKnowsLists();
+        billing.checkUnfinishedPayments();
+        assertEquals("PAID", paymentStatus("by-bakong"));
+        assertEquals(60, paidDays(user), 0.01);
+        verify(bakong, never()).checkTransactionByMd5("by-person");
+        String after = asUser(boss.token(), "GET", "/api/v1/admin/payments").getContentAsString();
+        assertFalse(after.contains("\"buyerPaidAt\":\""), after);
     }
 
     @Test void anAdministratorCanConfirmAPaymentOnceWithoutBakong() throws Exception {

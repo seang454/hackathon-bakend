@@ -70,7 +70,7 @@ public class BillingController {
     }
 
     @GetMapping("/verify/{md5}")
-    @Operation(summary = "Payment status. ask=true is for a buyer who says they have paid: Bakong is asked now if possible")
+    @Operation(summary = "Payment status. ask=true is for a buyer who says they have paid: Bakong is asked now if possible, otherwise an administrator")
     public PaymentStatusDto verify(
             @AuthenticationPrincipal JwtService.JwtPrincipal principal,
             @PathVariable String md5,

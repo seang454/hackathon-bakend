@@ -21,11 +21,48 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     /** A cancelled payment is closed like an unpaid one, so money that still arrives is found by the background check. */
     @Modifying(clearAutomatically = true)
-    @Query("UPDATE PaymentTransaction t SET t.status = 'EXPIRED', t.nextCheckAt = :nextCheck WHERE t.id = :id AND t.status = 'PENDING'")
+    @Query("""
+            UPDATE PaymentTransaction t SET t.status = 'EXPIRED', t.nextCheckAt = :nextCheck, t.buyerPaidAt = NULL
+            WHERE t.id = :id AND t.status = 'PENDING'
+            """)
     int cancelPending(@Param("id") Long id, @Param("nextCheck") OffsetDateTime nextCheck);
 
     List<PaymentTransaction> findByUserIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
             Long userId, String status, OffsetDateTime now, Limit limit);
+
+    Optional<PaymentTransaction> findFirstByUserIdAndPlanCodeAndStatusAndExpiresAtAfterAndBuyerPaidAtIsNotNull(
+            Long userId, String planCode, String status, OffsetDateTime now);
+
+    @Modifying(clearAutomatically = true)
+    @Query("""
+            UPDATE PaymentTransaction t SET t.buyerPaidAt = :now
+            WHERE t.id = :id AND t.buyerPaidAt IS NULL AND t.status IN ('PENDING', 'EXPIRED')
+            """)
+    int buyerSaysPaid(@Param("id") Long id, @Param("now") OffsetDateTime now);
+
+    /** Bakong has answered, so nobody has to look for the money. */
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE PaymentTransaction t SET t.buyerPaidAt = NULL WHERE t.id = :id AND t.buyerPaidAt IS NOT NULL")
+    int nothingToLookFor(@Param("id") Long id);
+
+    /** Payments the administrators have not been told about. One buyer cannot fill their phones with messages. */
+    @Query("""
+            SELECT t FROM PaymentTransaction t
+            WHERE t.buyerPaidAt BETWEEN :oldest AND :newest AND t.adminToldAt IS NULL AND t.status IN ('PENDING', 'EXPIRED')
+              AND (SELECT count(o) FROM PaymentTransaction o WHERE o.userId = t.userId AND o.adminToldAt > :oldest) < :perBuyer
+            ORDER BY t.buyerPaidAt ASC, t.id ASC
+            """)
+    List<PaymentTransaction> findToTell(@Param("oldest") OffsetDateTime oldest, @Param("newest") OffsetDateTime newest,
+                                        @Param("perBuyer") long perBuyer, Limit limit);
+
+    /** Only one pod sends the message. */
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE PaymentTransaction t SET t.adminToldAt = :now WHERE t.id = :id AND t.adminToldAt IS NULL AND t.status IN ('PENDING', 'EXPIRED')")
+    int claimTelling(@Param("id") Long id, @Param("now") OffsetDateTime now);
+
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE PaymentTransaction t SET t.adminToldAt = NULL WHERE t.id = :id")
+    int tellAgain(@Param("id") Long id);
 
     /** A PENDING row without a check time was written by a release that did not set one. */
     @Query("""

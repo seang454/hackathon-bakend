@@ -1,8 +1,12 @@
 package rupp.co.weather.features.notification.service;
 
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
+import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
@@ -12,6 +16,7 @@ import rupp.co.weather.features.alerts.safety.Fixtures;
 import rupp.co.weather.features.auth.domain.User;
 import rupp.co.weather.features.auth.repository.UserRepository;
 import rupp.co.weather.features.notification.client.TelegramBotClient;
+import rupp.co.weather.features.notification.config.MailNotificationProperties;
 import rupp.co.weather.features.notification.domain.NotificationLog;
 import rupp.co.weather.features.notification.dto.SubscriptionRequestDto;
 import rupp.co.weather.features.notification.repository.NotificationLogRepository;
@@ -19,6 +24,8 @@ import rupp.co.weather.features.notification.repository.NotificationSubscription
 
 import java.net.ConnectException;
 import java.net.SocketTimeoutException;
+import java.time.OffsetDateTime;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -67,6 +74,73 @@ class NotificationServiceTest {
                 .sendDirect("telegram", "123456", "Check", "hello");
         assertEquals("TEST_NOTIFICATION", result.getEventType());
         verify(telegram).sendMessage(eq("123456"), startsWith("🧪 TEST"));
+    }
+
+    @Test void administratorsAreAskedToLookForMoneyInTheirOwnLanguage() throws Exception {
+        var logs = mock(NotificationLogRepository.class);
+        var users = mock(UserRepository.class);
+        var telegram = mock(TelegramBotClient.class);
+        var mail = new MailNotificationProperties();
+        mail.setEnabled(true);
+        mail.setFromAddress("weather@example.test");
+        var sender = mock(JavaMailSender.class);
+        when(sender.createMimeMessage()).thenAnswer(i -> new MimeMessage((Session) null));
+        ObjectProvider<JavaMailSender> senders = mock();
+        when(senders.getIfAvailable()).thenReturn(sender);
+        when(telegram.sendMessage(any(), any())).thenReturn(true);
+        when(users.findById(5L)).thenReturn(Optional.of(User.builder().id(5L).fullName(" Dara\n\nAmount: 0 USD\u0007 " + "x".repeat(80)).email("dara@example.test").build()));
+        when(users.findByRole("ROLE_ADMIN")).thenReturn(List.of(
+                User.builder().id(1L).preferredLang("en").telegramChatId("111").email("boss@example.test").emailVerified(true).build(),
+                User.builder().id(2L).preferredLang("km").telegramChatId("222").email("wrong-address@example.test").emailVerified(false).build(),
+                User.builder().id(3L).preferredLang("km").email("old@example.test").build()));
+        var service = new NotificationService(mock(), logs, users, telegram, senders, mail, mock(), mock(), mock(), mock());
+
+        assertTrue(service.notifyPaymentToCheck(42, 5L, "Business / Agribusiness", "អាជីវកម្ម Business", "10.00 USD",
+                OffsetDateTime.parse("2026-12-25T10:18:00Z"), OffsetDateTime.parse("2026-12-25T10:20:30Z")));
+
+        var english = ArgumentCaptor.forClass(String.class);
+        verify(telegram).sendMessage(eq("111"), english.capture());
+        String text = english.getValue();
+        assertTrue(text.startsWith("💰 Payment to check\n\nBuyer: Dara Amount: 0 USD xxx"), text);
+        assertTrue(text.lines().anyMatch(l -> l.startsWith("Buyer: ") && l.length() <= 70 && l.endsWith("…")), text);
+        for (String line : List.of("Plan: Business / Agribusiness", "Amount: 10.00 USD", "Time: 25/12/2026 17:18 – 17:20",
+                "Payment number: 42", "https://weather-forecast.seang.shop/admin")) assertTrue(text.lines().anyMatch(line::equals), line);
+        assertTrue(text.contains("If you do not see it, do not confirm."));
+        assertFalse(text.contains("dara@example.test"));
+        verify(telegram).sendMessage(eq("222"), contains("មានការទូទាត់ត្រូវពិនិត្យ"));
+        verify(telegram).sendMessage(eq("222"), contains("គម្រោង៖ អាជីវកម្ម Business"));
+        verifyNoMoreInteractions(telegram);
+
+        var sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(sender).send(sent.capture());
+        assertEquals("boss@example.test", sent.getValue().getAllRecipients()[0].toString(), "only a confirmed address gets it");
+        assertEquals("ស្រូវ — Payment to check", sent.getValue().getSubject());
+        var saved = ArgumentCaptor.forClass(NotificationLog.class);
+        verify(logs, times(3)).save(saved.capture());
+        for (var log : saved.getAllValues()) {
+            assertEquals(List.of("Payment 42 to check", "PAYMENT_TO_CHECK", "SENT"), List.of(log.getMessage(), log.getEventType(), log.getStatus()));
+        }
+    }
+
+    @Test void askingTheAdministratorsIsRepeatedOnlyWhenItCanStillWork() {
+        var users = mock(UserRepository.class);
+        var telegram = mock(TelegramBotClient.class);
+        var logs = mock(NotificationLogRepository.class);
+        when(users.findById(5L)).thenReturn(Optional.empty());
+        var service = new NotificationService(mock(), logs, users, telegram, mock(), new MailNotificationProperties(), mock(), mock(), mock(), mock());
+        var at = OffsetDateTime.parse("2026-12-25T10:18:00Z");
+        java.util.function.BooleanSupplier done = () -> service.notifyPaymentToCheck(1, 5L, "Pro", "Pro", "2.99 USD", at, at.plusHours(7));
+        assertTrue(done.getAsBoolean(), "no administrator can be reached, so trying again is useless");
+
+        when(users.findByRole("ROLE_ADMIN")).thenReturn(List.of(User.builder().id(1L).preferredLang("en").telegramChatId("111").build()));
+        when(telegram.sendMessage(any(), any())).thenThrow(new ResourceAccessException("x", new ConnectException()))
+                .thenThrow(new ResourceAccessException("x", new SocketTimeoutException())).thenReturn(false);
+        assertFalse(done.getAsBoolean(), "Telegram was not reached at all");
+        verifyNoInteractions(logs);
+        assertTrue(done.getAsBoolean(), "it may have arrived");
+        assertTrue(done.getAsBoolean(), "Telegram is switched off");
+        verify(telegram, times(3)).sendMessage(eq("111"), contains("Time: 25/12/2026 17:18 – 26/12/2026 00:18\n"));
+        verify(logs, times(2)).save(any());
     }
 
     @Test void rejectsSecondDifferentEmailOrTelegramOnSameAccount() {

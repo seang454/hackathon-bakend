@@ -26,7 +26,9 @@ public class AdminAccountsService {
     public record PaymentRow(long id, long userId, String fullName, String contact, String planCode, double amount,
                              String currency, String status, OffsetDateTime createdAt, OffsetDateTime paidAt,
                              /** Name of the administrator who confirmed it by hand, otherwise null. */
-                             String confirmedBy) {}
+                             String confirmedBy,
+                             /** Set while the buyer says they have paid and Bakong gives no answer. */
+                             OffsetDateTime buyerPaidAt) {}
 
     public PageDto<UserRow> users(String search, int page) {
         String text = search == null ? "" : search.trim();
@@ -57,14 +59,15 @@ public class AdminAccountsService {
         int at = clamp(page);
         var rows = jdbc.query("""
                 SELECT p.id, p.user_id, u.full_name, coalesce(u.email, u.phone) AS contact, p.plan_code, p.amount, p.currency,
-                       p.status, p.created_at, p.paid_at, a.full_name AS confirmed_by
+                       p.status, p.created_at, p.paid_at, a.full_name AS confirmed_by,
+                       CASE WHEN p.status <> 'PAID' THEN p.buyer_paid_at END AS to_check
                 FROM payment_transactions p JOIN users u ON u.id = p.user_id LEFT JOIN users a ON a.id = p.confirmed_by
-                WHERE ? = '' OR p.status = ? ORDER BY p.id DESC LIMIT %d OFFSET ?
+                WHERE ? = '' OR p.status = ? ORDER BY (p.buyer_paid_at IS NULL OR p.status = 'PAID'), p.id DESC LIMIT %d OFFSET ?
                 """.formatted(SIZE),
                 (rs, i) -> new PaymentRow(rs.getLong("id"), rs.getLong("user_id"), rs.getString("full_name"), rs.getString("contact"),
                         rs.getString("plan_code"), rs.getDouble("amount"), rs.getString("currency"), rs.getString("status"),
                         rs.getObject("created_at", OffsetDateTime.class), rs.getObject("paid_at", OffsetDateTime.class),
-                        rs.getString("confirmed_by")),
+                        rs.getString("confirmed_by"), rs.getObject("to_check", OffsetDateTime.class)),
                 wanted, wanted, (long) at * SIZE);
         return new PageDto<>(total, at, SIZE, rows);
     }

@@ -39,8 +39,12 @@ import java.net.ConnectException;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+
+import static rupp.co.weather.features.weather.service.ForecastQuality.CAMBODIA;
 
 /**
  * Manages Telegram & Email subscriptions and sends queued alerts. Whether an alert may be sent is decided by
@@ -52,6 +56,8 @@ import java.util.Optional;
 public class NotificationService {
 
     private static final int MAX_ATTEMPTS = 4;
+    private static final String ADMIN_URL = "https://weather-forecast.seang.shop/admin";
+    private static final DateTimeFormatter MINUTE = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", Locale.ROOT);
 
     private final NotificationSubscriptionRepository subscriptionRepository;
     private final NotificationLogRepository logRepository;
@@ -186,6 +192,59 @@ public class NotificationService {
         } catch (Exception ex) {
             log.warn("Failed sending plan activation notification for user {}: {}", userId, ex.getMessage());
         }
+    }
+
+    /**
+     * Asks every administrator with a linked Telegram account or a confirmed email address to look for money that Bakong
+     * cannot confirm now. False when nobody was reached and a later try can work.
+     */
+    public boolean notifyPaymentToCheck(long paymentId, Long buyerId, String planEn, String planKh, String amount,
+                                        OffsetDateTime qrMadeAt, OffsetDateTime saidPaidAt) {
+        // The buyer chose this name, so it must not look like more lines of this message.
+        String name = userRepository.findById(buyerId).map(User::getFullName).orElse("–").strip().replaceAll("[\\s\\p{Cntrl}]+", " ");
+        String buyer = name.length() > 60 ? name.substring(0, 60) + "…" : name;
+        var from = qrMadeAt.atZoneSameInstant(CAMBODIA);
+        var until = saidPaidAt.atZoneSameInstant(CAMBODIA);
+        boolean sameDay = from.toLocalDate().equals(until.toLocalDate());
+        String time = MINUTE.format(from) + " – " + (sameDay ? MINUTE.format(until).substring(11) : MINUTE.format(until));
+        boolean reached = false, laterTry = false;
+        for (User admin : userRepository.findByRole("ROLE_ADMIN")) {
+            boolean en = "en".equalsIgnoreCase(admin.getPreferredLang());
+            String heading = en ? "Payment to check" : "មានការទូទាត់ត្រូវពិនិត្យ";
+            List<String> lines = en
+                    ? List.of("Buyer: " + buyer, "Plan: " + planEn, "Amount: " + amount, "Time: " + time, "Payment number: " + paymentId,
+                    "The buyer says they have paid. Bakong cannot confirm it right now.",
+                    "1. Look for this money in the shop's Bakong account.",
+                    "2. If you see it, press \"Confirm payment\" on the Admin page.",
+                    "If you do not see it, do not confirm. The server asks Bakong again later.")
+                    : List.of("អ្នកទិញ៖ " + buyer, "គម្រោង៖ " + planKh, "ចំនួនប្រាក់៖ " + amount, "ម៉ោង៖ " + time, "លេខការទូទាត់៖ " + paymentId,
+                    "អ្នកទិញប្រាប់ថាបានបង់ប្រាក់ហើយ។ ឥឡូវនេះ Bakong មិនអាចបញ្ជាក់បានទេ។",
+                    "1. សូមរកមើលប្រាក់នេះក្នុងគណនី Bakong របស់ហាង។",
+                    "2. បើឃើញប្រាក់ហើយ សូមចុច «បញ្ជាក់ការទូទាត់» ក្នុងទំព័រគ្រប់គ្រង។",
+                    "បើមិនឃើញប្រាក់ទេ សូមកុំបញ្ជាក់។ ម៉ាស៊ីនមេនឹងសួរ Bakong ម្ដងទៀតនៅពេលក្រោយ។");
+            String plain = "💰 " + heading + "\n\n" + String.join("\n", lines) + "\n\n" + ADMIN_URL;
+            String html = AlertMessageRenderer.accountHtml(heading, en ? "Payments" : "ការទូទាត់", lines, en, ADMIN_URL,
+                    en ? "Open the Admin page" : "បើកទំព័រគ្រប់គ្រង");
+            for (String channel : List.of("TELEGRAM", "EMAIL")) {
+                String target = "TELEGRAM".equals(channel) ? admin.getTelegramChatId()
+                        : Boolean.TRUE.equals(admin.getEmailVerified()) ? admin.getEmail() : null;
+                if (target == null || target.isBlank()) continue;
+                Attempt result = attempt(channel, target, "ស្រូវ — " + heading, plain, html);
+                if (result.status() == SendStatus.RETRYABLE) {
+                    laterTry = true;
+                    continue;
+                }
+                // UNKNOWN may have arrived. Sending it again would be worse.
+                reached |= result.status() == SendStatus.SENT || result.status() == SendStatus.UNKNOWN;
+                // Without the buyer's name, because this log stays when the buyer deletes the account.
+                logRepository.save(NotificationLog.builder()
+                        .userId(admin.getId()).channel(channel).target(target).message("Payment " + paymentId + " to check")
+                        .eventType(NotificationEvent.PAYMENT_TO_CHECK.name()).status(result.status().name())
+                        .sentAt(OffsetDateTime.now()).errorMessage(result.error()).build());
+            }
+        }
+        if (!reached) log.warn("payment_to_check nobody_reached payment={} later_try={}", paymentId, laterTry);
+        return reached || !laterTry;
     }
 
     public List<NotificationSubscription> listActiveSubscriptions(Long userId, boolean isAdmin) {

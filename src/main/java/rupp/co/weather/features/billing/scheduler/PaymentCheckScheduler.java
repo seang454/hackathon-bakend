@@ -16,4 +16,9 @@ public class PaymentCheckScheduler {
     public void checkUnfinishedPayments() {
         billingService.checkUnfinishedPayments();
     }
+
+    @Scheduled(initialDelay = 60_000, fixedDelay = 30_000)
+    public void tellAdministrators() {
+        billingService.tellAdministrators();
+    }
 }

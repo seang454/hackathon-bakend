@@ -46,6 +46,8 @@ public class BillingService {
     /** Seconds after checkout when Bakong is asked. The QR code ends after 300. After a day: once a day. */
     private static final int[] CHECK_AT = {15, 30, 50, 75, 105, 150, 210, 300, 420, 900, 3600, 21600, 86400};
     private static final int CHECK_DAYS = 30;
+    /** Messages to the administrators about one buyer in 24 hours. */
+    private static final int MESSAGES_PER_BUYER = 3;
 
     private final SubscriptionPlanRepository planRepository;
     private final UserSubscriptionRepository subscriptionRepository;
@@ -100,6 +102,11 @@ public class BillingService {
         if (!plan.isActive()) {
             throw ApiException.badRequest("This plan is not on sale");
         }
+        OffsetDateTime now = OffsetDateTime.now();
+        // A payment for this plan is being looked for. Showing it again keeps the buyer from paying twice.
+        var lookedFor = transactionRepository.findFirstByUserIdAndPlanCodeAndStatusAndExpiresAtAfterAndBuyerPaidAtIsNotNull(
+                userId, plan.getCode(), "PENDING", now);
+        if (lookedFor.isPresent()) return checkoutOf(lookedFor.get());
 
         String billNumber = "CW-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase();
         String currency = bakongProperties.getCurrency().trim().toUpperCase(java.util.Locale.ROOT);
@@ -107,12 +114,9 @@ public class BillingService {
         double baseUsd = bakongProperties.isTestMode() ? bakongProperties.getTestPrice() : plan.getPriceUsd();
         double amount = "KHR".equalsIgnoreCase(currency) ? Math.round(baseUsd * 4100.0) : baseUsd;
 
-        OffsetDateTime now = OffsetDateTime.now();
         String khqr = bakongClient.generateKhqr(amount, currency, billNumber, now.toInstant(), qrEnd(now).toInstant());
         String md5 = bakongClient.md5Hex(khqr);
-        if (!bakongProperties.isMockMode() && !canConfirmPayments(md5)) {
-            throw ApiException.serviceUnavailable("BANK_LIMIT: Bakong cannot confirm payments right now. Please try again tomorrow.");
-        }
+        if (!bakongProperties.isMockMode()) seeIfLimitIsOver(md5);
 
         int windowMinutes = bakongProperties.getPaymentPendingWindowMinutes() > 0
                 ? bakongProperties.getPaymentPendingWindowMinutes()
@@ -140,19 +144,15 @@ public class BillingService {
                 userId, "PENDING", OffsetDateTime.now(), Limit.of(3)).stream().map(this::checkoutOf).toList();
     }
 
-    /** Nobody should pay while Bakong cannot be asked. After a reached limit, one request finds out if it is over. */
-    private boolean canConfirmPayments(String newMd5) {
-        if (budget.usedUp()) return false;
-        if (!budget.limitReached()) return true;
-        if (!budget.take(true)) return false;
+    /** After a reached limit, one request finds out if it is over, so the buyer knows who will confirm the payment. */
+    private void seeIfLimitIsOver(String newMd5) {
+        if (!budget.limitReached() || !budget.take(true)) return;
         try {
             requireClear(bakongClient.checkTransactionByMd5(newMd5));
             budget.answered();
-            return true;
         } catch (RuntimeException ex) {
             // Still blocked, or no answer: the last thing Bakong said was that the limit is reached.
             budget.pause(isLimit(ex) ? Duration.ofHours(1) : Duration.ofMinutes(2), true);
-            return false;
         }
     }
 
@@ -170,7 +170,8 @@ public class BillingService {
                 tx.getExpiresAt(),
                 qrEnd(tx.getCreatedAt()),
                 tx.getCreatedAt(),
-                "PENDING".equals(tx.getStatus()) ? notice() : null
+                "PENDING".equals(tx.getStatus()) ? notice() : null,
+                tx.getBuyerPaidAt()
         );
     }
 
@@ -184,7 +185,35 @@ public class BillingService {
         if (!CHECKED_STATUSES.contains(tx.getStatus())) return statusOf(tx);
         if (bakongProperties.isMockMode() && "PENDING".equals(tx.getStatus())) return activate(tx, "{\"mock\":true}");
         PaymentStatusDto asked = askBakong(tx, buyerAsked);
-        return asked != null ? asked : reload(tx);
+        if (asked != null) return asked;
+        // Bakong cannot say if the money arrived, so a person is asked to look for it. This never starts a plan.
+        if (buyerAsked && budget.closed()) {
+            transactionTemplate.executeWithoutResult(status -> transactionRepository.buyerSaysPaid(tx.getId(), OffsetDateTime.now()));
+        }
+        return reload(tx);
+    }
+
+    /** Asks the administrators to look for the money of buyers who say they have paid while Bakong gives no answer. */
+    public void tellAdministrators() {
+        NotificationService notifier = notificationServiceProvider.getIfAvailable();
+        if (notifier == null) return;
+        OffsetDateTime now = OffsetDateTime.now();
+        // A reached limit lasts for hours. A short interruption is over before a person could help.
+        OffsetDateTime newest = notice() != null ? now : now.minusMinutes(3);
+        for (int i = 0; i < CHECK_BATCH; i++) {
+            var next = transactionRepository.findToTell(now.minusDays(1), newest, MESSAGES_PER_BUYER, Limit.of(1));
+            if (next.isEmpty()) return;
+            PaymentTransaction tx = next.getFirst();
+            Integer claimed = transactionTemplate.execute(status -> transactionRepository.claimTelling(tx.getId(), now));
+            if (claimed == null || claimed == 0) continue;
+            SubscriptionPlan plan = planRepository.findById(tx.getPlanCode()).orElseThrow();
+            String amount = String.format(Locale.ROOT, "KHR".equals(tx.getCurrency()) ? "%.0f %s" : "%.2f %s", tx.getAmount(), tx.getCurrency());
+            if (!notifier.notifyPaymentToCheck(tx.getId(), tx.getUserId(), plan.getNameEn(), plan.getNameKh(), amount,
+                    tx.getCreatedAt(), tx.getBuyerPaidAt())) {
+                transactionTemplate.executeWithoutResult(status -> transactionRepository.tellAgain(tx.getId()));
+                return;
+            }
+        }
     }
 
     /** Asks Bakong first if possible, so a payment that was already made starts the plan and is not lost. */
@@ -329,7 +358,10 @@ public class BillingService {
             if (matchesPayment(tx, answer.path("data"), bakongProperties.getAccountId())) return activate(tx, answer.toString());
             log.error("Bakong reports payment {} as paid, but the details do not match. It needs a manual check.", tx.getId());
             return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), "FAILED", false, null, tx.getExpiresAt(),
-                    "Payment details missing or inconsistent.", null);
+                    "Payment details missing or inconsistent.", null, null);
+        }
+        if (tx.getBuyerPaidAt() != null && notPaid(answer)) {
+            transactionTemplate.executeWithoutResult(status -> transactionRepository.nothingToLookFor(tx.getId()));
         }
         // Only a clear "not paid" may close a payment.
         if ("PENDING".equals(tx.getStatus()) && notPaid(answer) && !tx.getExpiresAt().isAfter(OffsetDateTime.now())) {
@@ -422,7 +454,7 @@ public class BillingService {
         boolean paid = "PAID".equals(tx.getStatus());
         return new PaymentStatusDto(tx.getMd5(), tx.getPlanCode(), tx.getStatus(), paid, tx.getPaidAt(),
                 tx.getExpiresAt(), paid ? "Payment verified." : "Payment status: " + tx.getStatus(),
-                paid ? null : notice());
+                paid ? null : notice(), paid ? null : tx.getBuyerPaidAt());
     }
 
     private String notice() {
