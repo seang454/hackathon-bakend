@@ -92,6 +92,7 @@ public class AiAdvisorService {
     private final BillingService billingService;
     private final GeminiClient geminiClient;
     private final KnowledgeIngestionService knowledgeIngestionService;
+    private final PdfSearchWords pdfSearchWords;
     private final AiProperties aiProperties;
     private final AiConversationRepository conversationRepository;
     private final ObjectMapper objectMapper;
@@ -290,6 +291,7 @@ public class AiAdvisorService {
             LocationSearchResultDto loc = subject.first();
             String cropCode = subject.cropCode();
 
+            var searchWords = pdfSearchWords.of(question, cropCode, loc == null ? null : loc.nameEn());
             CurrentWeatherDto current = loc != null ? safeGet(() -> weatherService.getCurrentWeather(loc.code())) : null;
             FarmingAdvisoryDto advisory = (loc != null && cropCode != null)
                     ? safeGet(() -> agricultureService.getAdvisory(loc.code(), cropCode))
@@ -301,7 +303,7 @@ public class AiAdvisorService {
             String answer = null;
             String modelUsed = NO_AI;
 
-            List<Document> ragDocs = knowledgeIngestionService.searchRelevantChunks(buildRagQuery(question, cropCode, loc));
+            List<Document> ragDocs = knowledgeIngestionService.searchRelevantChunks(searchWords.join());
             List<String> citedSources = ragDocs.stream()
                     .map(this::formatSourceCitation)
                     .distinct()
@@ -430,6 +432,7 @@ public class AiAdvisorService {
             AtomicBoolean emittedAnyChunk = new AtomicBoolean();
             try {
                 control.start();
+                var searchWords = pdfSearchWords.of(question, cropCode, loc == null ? null : loc.nameEn());
                 CurrentWeatherDto current = loc != null ? safeGet(() -> weatherService.getCurrentWeather(loc.code())) : null;
                 FarmingAdvisoryDto advisory = (loc != null && cropCode != null)
                         ? safeGet(() -> agricultureService.getAdvisory(loc.code(), cropCode))
@@ -438,7 +441,7 @@ public class AiAdvisorService {
 
                 Map<String, Object> context = buildLiveContext(subject, current, advisory, flood);
 
-                List<Document> ragDocs = knowledgeIngestionService.searchRelevantChunks(buildRagQuery(question, cropCode, loc));
+                List<Document> ragDocs = knowledgeIngestionService.searchRelevantChunks(searchWords.join());
                 List<String> citedSources = ragDocs.stream()
                         .map(this::formatSourceCitation)
                         .distinct()
@@ -702,17 +705,6 @@ public class AiAdvisorService {
         if (area == null) return;
         label.put(level + "En", area.nameEn());
         label.put(level + "Kh", area.nameKh());
-    }
-
-    private String buildRagQuery(String question, String cropCode, LocationSearchResultDto loc) {
-        StringBuilder sb = new StringBuilder(question.trim());
-        if (cropCode != null && !cropCode.isBlank()) {
-            sb.append(' ').append(cropCode);
-        }
-        if (loc != null && loc.nameEn() != null) {
-            sb.append(' ').append(loc.nameEn());
-        }
-        return sb.toString();
     }
 
     private String formatSourceCitation(Document doc) {
