@@ -36,8 +36,9 @@ public class AdminAccountsService {
                 SELECT u.id, u.full_name, u.email, u.phone, u.email_verified, u.telegram_chat_id IS NOT NULL AS telegram_linked,
                        u.role, s.plan_code, s.expires_at, u.created_at
                 FROM users u LEFT JOIN LATERAL (
-                    SELECT plan_code, expires_at FROM user_subscriptions
-                    WHERE user_id = u.id AND status = 'ACTIVE' AND expires_at > now() ORDER BY expires_at DESC LIMIT 1) s ON TRUE
+                    SELECT b.plan_code, b.expires_at FROM user_subscriptions b JOIN subscription_plans p ON p.code = b.plan_code
+                    WHERE b.user_id = u.id AND b.status = 'ACTIVE' AND b.expires_at > now()
+                    ORDER BY p.price_usd DESC, b.expires_at DESC LIMIT 1) s ON TRUE
                 """ + where + " ORDER BY u.id DESC LIMIT " + SIZE + " OFFSET ?",
                 (rs, i) -> new UserRow(rs.getLong("id"), rs.getString("full_name"), rs.getString("email"), rs.getString("phone"),
                         rs.getObject("email_verified", Boolean.class), rs.getBoolean("telegram_linked"), rs.getString("role"),

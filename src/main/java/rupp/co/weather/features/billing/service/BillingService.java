@@ -44,21 +44,15 @@ public class BillingService {
     private final ObjectProvider<NotificationService> notificationServiceProvider;
 
     public List<SubscriptionPlan> listPlans() {
-        return planRepository.findByActiveTrueOrderByPriceUsdAsc().stream().filter(BillingService::onSale).toList();
+        return planRepository.findByActiveTrueOrderByPriceUsdAsc();
     }
 
-    /** There are no API keys yet, so a plan that promises API access must not be sold. Paid subscriptions keep working. */
-    private static boolean onSale(SubscriptionPlan plan) {
-        return plan.isActive() && !plan.isApiAccess();
-    }
-
+    /** With two paid plans at once the better one counts, so an upgrade works even when the older plan ends later. */
     public UserSubscription getActiveSubscription(Long userId) {
         if (userId == null) {
             return null;
         }
-        return subscriptionRepository.findTopByUserIdAndStatusOrderByExpiresAtDesc(userId, "ACTIVE")
-                .filter(s -> s.getExpiresAt().isAfter(OffsetDateTime.now()))
-                .orElse(null);
+        return subscriptionRepository.findBest(userId).orElse(null);
     }
 
     public SubscriptionPlan getEffectivePlan(Long userId) {
@@ -89,7 +83,7 @@ public class BillingService {
         if (plan.getPriceUsd() <= 0) {
             throw ApiException.badRequest("FREE plan does not require KHQR checkout");
         }
-        if (!onSale(plan)) {
+        if (!plan.isActive()) {
             throw ApiException.badRequest("This plan is not on sale");
         }
 

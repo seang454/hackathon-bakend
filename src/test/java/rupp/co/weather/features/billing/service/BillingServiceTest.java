@@ -17,15 +17,15 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
 
 class BillingServiceTest {
-    /** API access is not built, so the plan that promises it can be neither listed nor bought, even through the API. */
-    @Test void planWithApiAccessIsNotOnSale() {
+    /** A plan that was switched off can be neither listed nor bought, even through the API. */
+    @Test void aPlanThatIsSwitchedOffIsNotOnSale() {
         var pro = SubscriptionPlan.builder().code("PRO_FARM").priceUsd(2.99).active(true).build();
-        var business = SubscriptionPlan.builder().code("BUSINESS").priceUsd(19.99).apiAccess(true).active(true).build();
+        var business = SubscriptionPlan.builder().code("BUSINESS").priceUsd(10.0).apiAccess(true).active(false).build();
         var plans = mock(SubscriptionPlanRepository.class);
         var payments = mock(PaymentTransactionRepository.class);
         var bakong = new BakongProperties();
         bakong.setMockMode(true);
-        when(plans.findByActiveTrueOrderByPriceUsdAsc()).thenReturn(List.of(pro, business));
+        when(plans.findByActiveTrueOrderByPriceUsdAsc()).thenReturn(List.of(pro));
         when(plans.findById("BUSINESS")).thenReturn(Optional.of(business));
         var billing = new BillingService(plans, null, payments, null, bakong, null, null);
 
