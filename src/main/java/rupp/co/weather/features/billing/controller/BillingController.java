@@ -59,6 +59,15 @@ public class BillingController {
         return billingService.listPendingPayments(principal.userId());
     }
 
+    @PostMapping("/cancel/{md5}")
+    @Operation(summary = "Cancel an unfinished payment. If Bakong says it was paid, the plan starts instead")
+    public PaymentStatusDto cancel(
+            @AuthenticationPrincipal JwtService.JwtPrincipal principal,
+            @PathVariable String md5
+    ) {
+        return billingService.cancelPayment(principal.userId(), md5);
+    }
+
     @GetMapping("/verify/{md5}")
     @Operation(summary = "Check Bakong KHQR payment status by MD5 (via Direct or Cambodia Proxy) and activate plan")
     public PaymentStatusDto verify(

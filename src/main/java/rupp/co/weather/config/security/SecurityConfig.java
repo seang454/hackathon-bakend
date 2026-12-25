@@ -62,6 +62,7 @@ public class SecurityConfig {
                                 "/api/v1/billing/checkout",
                                 "/api/v1/billing/pending",
                                 "/api/v1/billing/verify/**",
+                                "/api/v1/billing/cancel/**",
                                 "/api/v1/notifications/subscribe",
                                 "/api/v1/notifications/subscriptions/**",
                                 "/api/v1/notifications/logs",

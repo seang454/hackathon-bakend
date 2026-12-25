@@ -19,6 +19,11 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
     @Query("UPDATE PaymentTransaction t SET t.status = 'EXPIRED' WHERE t.id = :id AND t.status = 'PENDING'")
     int expirePending(@Param("id") Long id);
 
+    /** A cancelled payment is closed like an unpaid one, so money that still arrives is found by the background check. */
+    @Modifying(clearAutomatically = true)
+    @Query("UPDATE PaymentTransaction t SET t.status = 'EXPIRED', t.nextCheckAt = :nextCheck WHERE t.id = :id AND t.status = 'PENDING'")
+    int cancelPending(@Param("id") Long id, @Param("nextCheck") OffsetDateTime nextCheck);
+
     List<PaymentTransaction> findByUserIdAndStatusAndExpiresAtAfterOrderByCreatedAtDesc(
             Long userId, String status, OffsetDateTime now, Limit limit);
 

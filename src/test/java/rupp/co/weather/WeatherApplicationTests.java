@@ -272,6 +272,39 @@ class WeatherApplicationTests {
         assertNull(billing().getActiveSubscription(user));
     }
 
+    @Test void cancellingClosesAnUnpaidPaymentButNeverLosesMoney() {
+        long user = buyer(), other = buyer();
+        payment(user, "unwanted", "PENDING", "-10 minutes", "1 day", null);
+        payment(user, "already-paid", "PENDING", "-10 minutes", "1 day", "1 minute");
+        payment(user, "bank-down", "PENDING", "-10 minutes", "1 day", "1 minute");
+        payment(user, "mismatch", "PENDING", "-10 minutes", "1 day", "1 minute");
+        when(bakong.checkTransactionByMd5("unwanted")).thenReturn(BANK_NOT_FOUND).thenReturn(BANK_PAID);
+        when(bakong.checkTransactionByMd5("already-paid")).thenReturn(BANK_PAID);
+        when(bakong.checkTransactionByMd5("bank-down")).thenThrow(new ResourceAccessException("down"));
+        when(bakong.checkTransactionByMd5("mismatch")).thenReturn(bakongAnswer(
+                "{\"responseCode\":0,\"data\":{\"toAccountId\":\"other@test\",\"currency\":\"USD\",\"amount\":2.99}}"));
+
+        assertEquals(404, assertThrows(ApiException.class, () -> billing().cancelPayment(other, "unwanted")).getStatus().value());
+        assertEquals("PENDING", paymentStatus("unwanted"), "only the buyer can cancel");
+
+        assertFalse(billing().cancelPayment(user, "unwanted").subscriptionActivated());
+        assertEquals("EXPIRED", paymentStatus("unwanted"));
+        assertEquals("EXPIRED", billing().cancelPayment(user, "bank-down").status());
+        assertEquals("FAILED", billing().cancelPayment(user, "mismatch").status());
+        assertEquals("PENDING", paymentStatus("mismatch"), "a person must look at this one");
+        assertNull(billing().getActiveSubscription(user));
+        assertTrue(billing().cancelPayment(user, "already-paid").subscriptionActivated());
+        assertEquals("PAID", billing().cancelPayment(user, "already-paid").status(), "a paid one stays paid");
+        assertEquals(30, paidDays(user), 0.01);
+        assertEquals(1, billing().listPendingPayments(user).size());
+
+        // The money arrives after the buyer cancelled.
+        db.update("UPDATE payment_transactions SET next_check_at=next_check_at-interval '2 minutes' WHERE md5='unwanted'");
+        billing().checkUnfinishedPayments();
+        assertEquals("PAID", paymentStatus("unwanted"));
+        assertEquals(60, paidDays(user), 0.01);
+    }
+
     @Test void renewingWithTenDaysLeftGivesFortyDays() {
         long user = buyer();
         db.update("INSERT INTO user_subscriptions(user_id,plan_code,status,starts_at,expires_at,created_at) "
