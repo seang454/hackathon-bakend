@@ -3,7 +3,12 @@ FROM eclipse-temurin:21-jdk-alpine AS builder
 WORKDIR /app
 COPY gradlew settings.gradle build.gradle ./
 COPY gradle ./gradle
-RUN chmod +x gradlew && ./gradlew dependencies --no-daemon
+# Maven Central sometimes refuses shared build machines (429), so wait and try again.
+# Files that did arrive are kept between the tries.
+RUN chmod +x gradlew && for pause in 30 60 120 0; do \
+      ./gradlew downloadDependencies --no-daemon && exit 0; \
+      echo "Download failed, waiting $pause seconds"; sleep $pause; \
+    done; exit 1
 COPY src ./src
 RUN ./gradlew bootJar -x test --no-daemon
 

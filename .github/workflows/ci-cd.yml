@@ -35,6 +35,14 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Download dependencies, and try again when Maven Central refuses
+        run: |
+          for pause in 30 60 120 0; do
+            bash gradlew downloadDependencies --no-daemon && exit 0
+            echo "Download failed, waiting $pause seconds"; sleep $pause
+          done
+          exit 1
+
       - name: Verify backend and PostgreSQL migrations before publishing
         run: |
           docker info > /dev/null
