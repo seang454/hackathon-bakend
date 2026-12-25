@@ -1445,6 +1445,38 @@ class WeatherApplicationTests {
         assertEquals(409, asUser(person.token(), "POST", "/api/v1/admin/crop-numbers/999999/accept").getStatus());
     }
 
+    @MockitoBean rupp.co.weather.features.ai.service.MinioStorageService files;
+
+    @Test void aScanWaitsForAnAdministratorAndIsNotOpenedAgain(@Autowired rupp.co.weather.features.ai.service.KnowledgeIngestionService library) throws Exception {
+        byte[] scan;
+        try (var document = new org.apache.pdfbox.pdmodel.PDDocument(); var out = new java.io.ByteArrayOutputStream()) {
+            document.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            document.addPage(new org.apache.pdfbox.pdmodel.PDPage());
+            document.save(out);
+            scan = out.toByteArray();
+        }
+        when(files.isEnabled()).thenReturn(true);
+        when(files.getBucket()).thenReturn("test-bucket");
+        when(files.listPdfObjects()).thenReturn(List.of(new rupp.co.weather.features.ai.service.MinioStorageService.MinioPdfObject("agriculture/odc_\u179f\u17d2\u179a\u17bc\u179c.pdf", "etag1", scan.length)));
+        when(files.downloadObject(any(), any())).thenReturn(scan);
+        for (int i = 0; i < 3; i++) library.syncFromMinio();
+        verify(files, times(1)).downloadObject(any(), any());
+        assertEquals("NEEDS_AI 2", db.queryForObject("SELECT status || ' ' || page_count FROM knowledge_documents WHERE storage_bucket='test-bucket'", String.class));
+
+        long id = db.queryForObject("SELECT id FROM knowledge_documents WHERE storage_bucket='test-bucket'", Long.class);
+        var person = register(email(), "a-good-password");
+        assertEquals(403, asUser(person.token(), "POST", "/api/v1/ai/documents/" + id + "/read").getStatus());
+        assertEquals(403, asUser(null, "GET", "/api/v1/ai/documents/reader").getStatus());
+        db.update("UPDATE users SET role='ROLE_ADMIN' WHERE id=?", person.userId());
+        when(gemini.isConfigured()).thenReturn(true);
+        assertTrue(asUser(person.token(), "GET", "/api/v1/ai/documents/reader").getContentAsString().contains("\"dailyPages\":100"));
+        assertEquals(202, asUser(person.token(), "POST", "/api/v1/ai/documents/" + id + "/read").getStatus());
+        assertEquals(409, asUser(person.token(), "POST", "/api/v1/ai/documents/" + id + "/read").getStatus());
+        assertTrue(asUser(person.token(), "GET", "/api/v1/ai/documents").getContentAsString().contains("AI_QUEUED"));
+        assertEquals(204, asUser(person.token(), "DELETE", "/api/v1/ai/documents/" + id + "/read").getStatus());
+        db.update("DELETE FROM knowledge_documents WHERE id=?", id);
+    }
+
     @Test void theAiGetsTheAskedPlaceItsForecastAndTheLanguage(@Autowired AiAdvisorService advisor) {
         when(gemini.isConfigured()).thenReturn(true);
         when(gemini.streamAnswer(anyString(), anyString(), any(), any(), any(), any())).thenReturn("A test answer");

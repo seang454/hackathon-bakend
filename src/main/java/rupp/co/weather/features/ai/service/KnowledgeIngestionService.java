@@ -51,6 +51,10 @@ public class KnowledgeIngestionService {
 
     private static final long MAX_PDF_BYTES = 25L * 1024 * 1024;
     private static final int VECTOR_BATCH_SIZE = 64;
+    /** Marks text that the AI wrote from a picture of the page. */
+    static final String READ_BY_AI = "read_by_ai";
+    /** Known and not to be tried again until the file changes. Before, every scan was opened again every 15 minutes. */
+    private static final Set<String> SETTLED = Set.of("INDEXED", "NEEDS_AI", "AI_QUEUED", "AI_FAILED");
     private static final Set<String> KNOWN_CROPS = Set.of(
             "RICE_WET", "RICE_DRY", "CASSAVA", "VEGETABLES", "CORN", "PEPPER"
     );
@@ -149,7 +153,7 @@ public class KnowledgeIngestionService {
                 KnowledgeDocument existing = existingByKey.get(obj.objectKey());
                 if (existing != null
                         && Objects.equals(existing.getStorageEtag(), obj.etag())
-                        && "INDEXED".equals(existing.getStatus())) {
+                        && SETTLED.contains(existing.getStatus())) {
                     skipped.incrementAndGet();
                     continue;
                 }
@@ -247,9 +251,12 @@ public class KnowledgeIngestionService {
             boolean throwOnEmbeddingError
     ) {
         List<Document> pageDocs = extractPdfPages(bytes, fileName);
-        if (pageDocs.isEmpty()) {
+        // The AI needs the stored file to look at the pages, so without MinIO nothing can be done later.
+        String needsAi = storageKey == null ? null : PagePictures.reason(title, pageDocs);
+        if (pageDocs.isEmpty() && needsAi == null) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "PDF contains no extractable text: " + fileName);
         }
+        int pageCount = needsAi == null ? pageDocs.size() : PagePictures.count(bytes);
 
         KnowledgeDocument entity;
         if (existing != null) {
@@ -257,15 +264,17 @@ public class KnowledgeIngestionService {
                     "DELETE FROM vector_store WHERE metadata->>'document_id' = ?",
                     String.valueOf(existing.getId())
             );
+            jdbcTemplate.update("DELETE FROM ai_page_reads WHERE document_id = ?", existing.getId());
+            existing.setAiNote(needsAi);
             existing.setTitle(title);
             existing.setFileName(fileName);
             existing.setCategory(category);
             existing.setCropCode(cropCode);
             existing.setStorageEtag(storageEtag);
             existing.setFileSizeBytes(bytes.length);
-            existing.setPageCount(pageDocs.size());
+            existing.setPageCount(pageCount);
             existing.setChunkCount(0);
-            existing.setStatus("PROCESSING");
+            existing.setStatus(needsAi == null ? "PROCESSING" : "NEEDS_AI");
             existing.setUploadedAt(OffsetDateTime.now());
             entity = documentRepository.save(existing);
         } else {
@@ -278,14 +287,39 @@ public class KnowledgeIngestionService {
                     .storageKey(storageKey)
                     .storageEtag(storageEtag)
                     .fileSizeBytes(bytes.length)
-                    .pageCount(pageDocs.size())
+                    .pageCount(pageCount)
+                    .aiNote(needsAi)
                     .chunkCount(0)
-                    .status("PROCESSING")
+                    .status(needsAi == null ? "PROCESSING" : "NEEDS_AI")
                     .uploadedBy(uploadedBy)
                     .uploadedAt(OffsetDateTime.now())
                     .build());
         }
 
+        if (needsAi != null) {
+            log.info("PDF '{}' (id={}) waits for the AI: {}", title, entity.getId(), needsAi);
+            return KnowledgeDocumentDto.from(entity);
+        }
+        return embed(entity, pageDocs, throwOnEmbeddingError);
+    }
+
+    /** Puts the pages that the AI wrote in English into the search. */
+    boolean indexReadPages(long id, List<Document> pages) {
+        KnowledgeDocument entity = documentRepository.findById(id).orElse(null);
+        if (entity == null) return true;
+        jdbcTemplate.update("DELETE FROM vector_store WHERE metadata->>'document_id' = ?", String.valueOf(id));
+        entity.setAiNote(null);
+        embed(entity, pages, false);
+        // The pages are paid for and saved, so a failed embedding is tried again instead of reading them once more.
+        if ("INDEXED".equals(entity.getStatus())) return true;
+        entity.setStatus("AI_QUEUED");
+        entity.setAiNote("All pages are read. Preparing them for the search failed and is tried again.");
+        documentRepository.save(entity);
+        return false;
+    }
+
+    private KnowledgeDocumentDto embed(KnowledgeDocument entity, List<Document> pageDocs, boolean throwOnEmbeddingError) {
+        String title = entity.getTitle();
         TokenTextSplitter splitter = TokenTextSplitter.builder().build();
         List<Document> rawChunks = splitter.apply(pageDocs);
         List<Document> chunks = new java.util.ArrayList<>(rawChunks.size());
@@ -297,10 +331,10 @@ public class KnowledgeIngestionService {
             Map<String, Object> meta = new java.util.LinkedHashMap<>(chunk.getMetadata());
             meta.put("document_id", String.valueOf(entity.getId()));
             meta.put("title", title);
-            meta.put("file_name", fileName);
-            meta.put("category", category);
-            if (cropCode != null) {
-                meta.put("crop_code", cropCode);
+            meta.put("file_name", entity.getFileName());
+            meta.put("category", entity.getCategory());
+            if (entity.getCropCode() != null) {
+                meta.put("crop_code", entity.getCropCode());
             }
             chunks.add(new Document(sanitized, meta));
         }
@@ -359,9 +393,13 @@ public class KnowledgeIngestionService {
     }
 
     public List<KnowledgeDocumentDto> listDocuments() {
+        Map<Long, Integer> read = new java.util.HashMap<>();
+        jdbcTemplate.query("SELECT document_id, count(*) FROM ai_page_reads GROUP BY document_id", rs -> {
+            read.put(rs.getLong(1), rs.getInt(2));
+        });
         return documentRepository.findAllByOrderByUploadedAtDesc()
                 .stream()
-                .map(KnowledgeDocumentDto::from)
+                .map(doc -> KnowledgeDocumentDto.from(doc, read.getOrDefault(doc.getId(), 0)))
                 .toList();
     }
 

@@ -60,6 +60,10 @@ public class KnowledgeDocument {
     @Column(nullable = false, length = 32)
     private String status;
 
+    /** What the administrator should know about reading the pages with the AI. */
+    @Column(name = "ai_note", length = 300)
+    private String aiNote;
+
     @Column(name = "uploaded_by")
     private Long uploadedBy;
 

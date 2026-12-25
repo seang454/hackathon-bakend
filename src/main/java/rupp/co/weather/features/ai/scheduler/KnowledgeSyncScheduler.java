@@ -22,6 +22,7 @@ public class KnowledgeSyncScheduler {
     private final KnowledgeIngestionService ingestionService;
     private final MinioStorageService minioStorageService;
     private final SharedJobs jobs;
+    private final rupp.co.weather.features.ai.service.AiPageReader pageReader;
 
     @Scheduled(cron = "${app.storage.minio.sync-cron:0 */15 * * * *}", zone = "Asia/Phnom_Penh")
     public void scheduledMinioPdfSync() {
@@ -29,5 +30,11 @@ public class KnowledgeSyncScheduler {
             return;
         }
         jobs.run("knowledge", Duration.ofMinutes(5), ingestionService::syncFromMinio);
+    }
+
+    /** Does nothing while no document waits. */
+    @Scheduled(initialDelay = 90_000, fixedDelay = 60_000)
+    public void readPages() {
+        jobs.run("ai-page-reader", Duration.ofSeconds(30), pageReader::work);
     }
 }

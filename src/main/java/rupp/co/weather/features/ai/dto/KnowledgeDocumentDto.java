@@ -16,9 +16,16 @@ public record KnowledgeDocumentDto(
         int pageCount,
         int chunkCount,
         String status,
+        String aiNote,
+        /** Pages that the AI has looked at. Zero for documents with text of their own. */
+        int aiPagesRead,
         OffsetDateTime uploadedAt
 ) {
     public static KnowledgeDocumentDto from(KnowledgeDocument doc) {
+        return from(doc, 0);
+    }
+
+    public static KnowledgeDocumentDto from(KnowledgeDocument doc, int aiPagesRead) {
         return new KnowledgeDocumentDto(
                 doc.getId(),
                 doc.getTitle(),
@@ -31,6 +38,8 @@ public record KnowledgeDocumentDto(
                 doc.getPageCount(),
                 doc.getChunkCount(),
                 doc.getStatus(),
+                doc.getAiNote(),
+                aiPagesRead,
                 doc.getUploadedAt()
         );
     }

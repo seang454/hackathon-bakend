@@ -48,7 +48,7 @@ public class GeminiClient {
     private final CircuitBreakerRegistry circuitBreakerRegistry;
     private final ObjectMapper objectMapper;
 
-    private static final String CUT_SHORT = "\n\n(ចម្លើយនេះមិនទាន់ចប់ទេ។ សូមសួរបន្ត។ · This answer was cut short. Ask me to continue.)";
+    public static final String CUT_SHORT = "\n\n(ចម្លើយនេះមិនទាន់ចប់ទេ។ សូមសួរបន្ត។ · This answer was cut short. Ask me to continue.)";
 
     private final HttpClient streamingHttpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))

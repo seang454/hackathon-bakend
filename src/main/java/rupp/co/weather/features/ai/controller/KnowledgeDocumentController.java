@@ -27,6 +27,7 @@ import java.util.Map;
 public class KnowledgeDocumentController {
 
     private final KnowledgeIngestionService ingestionService;
+    private final rupp.co.weather.features.ai.service.AiPageReader pageReader;
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Upload a PDF document (MinIO + Spring AI PagePdfDocumentReader + pgvector)")
@@ -45,6 +46,26 @@ public class KnowledgeDocumentController {
     @Operation(summary = "List all uploaded enterprise PDF knowledge documents")
     public List<KnowledgeDocumentDto> listDocuments() {
         return ingestionService.listDocuments();
+    }
+
+    @GetMapping("/reader")
+    @Operation(summary = "Pages of Khmer PDFs and scans that the AI may read per day, and how many were used today")
+    public rupp.co.weather.features.ai.service.AiPageReader.Status readerStatus() {
+        return pageReader.status();
+    }
+
+    @PostMapping("/{id}/read")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.ACCEPTED)
+    @Operation(summary = "Let the AI read the pages of a Khmer PDF or scan. Uses the AI account, within the daily number of pages")
+    public void startReading(@PathVariable long id) {
+        pageReader.start(id);
+    }
+
+    @DeleteMapping("/{id}/read")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.NO_CONTENT)
+    @Operation(summary = "Stop reading. Pages that were read are kept")
+    public void stopReading(@PathVariable long id) {
+        pageReader.stop(id);
     }
 
     @PostMapping("/sync-minio")
