@@ -19,6 +19,10 @@ public class AiProperties {
     private int ragTopK = 4;
     private double ragSimilarityThreshold = 0.55;
     private int syncConcurrency = 4;
+    /** Pages of Khmer PDFs and scans that the AI may look at per day. */
+    private int readerDailyPages = 100;
+    /** Reads all waiting PDFs without an administrator, still within the daily number. */
+    private boolean readerAuto = false;
 
     public boolean isOpenAiCompatible() {
         return "openai_compatible".equalsIgnoreCase(provider);

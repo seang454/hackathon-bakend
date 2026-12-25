@@ -317,7 +317,7 @@ public class AiAdvisorService {
                     if (!ragDocs.isEmpty()) {
                         promptBuilder.append("\n\nKNOWLEDGE BASE EXCERPTS:\n");
                         for (Document d : ragDocs) {
-                            promptBuilder.append("[").append(formatSourceCitation(d)).append("]\n")
+                            promptBuilder.append("[").append(formatSourceCitation(d)).append("]").append(readByAi(d)).append("\n")
                                     .append(d.getText()).append("\n---\n");
                         }
                     }
@@ -472,7 +472,7 @@ public class AiAdvisorService {
                         if (!ragDocs.isEmpty()) {
                             promptBuilder.append("\n\nKNOWLEDGE BASE EXCERPTS:\n");
                             for (Document d : ragDocs) {
-                                promptBuilder.append("[").append(formatSourceCitation(d)).append("]\n")
+                                promptBuilder.append("[").append(formatSourceCitation(d)).append("]").append(readByAi(d)).append("\n")
                                         .append(d.getText()).append("\n---\n");
                             }
                         }
@@ -705,6 +705,11 @@ public class AiAdvisorService {
         if (area == null) return;
         label.put(level + "En", area.nameEn());
         label.put(level + "Kh", area.nameKh());
+    }
+
+    private static String readByAi(Document doc) {
+        return Boolean.TRUE.equals(doc.getMetadata().get(KnowledgeIngestionService.READ_BY_AI))
+                ? " (an AI translation of a picture of this page; it can hold mistakes, so tell the user to compare numbers with the PDF)" : "";
     }
 
     private String formatSourceCitation(Document doc) {

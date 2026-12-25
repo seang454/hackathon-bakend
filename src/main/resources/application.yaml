@@ -216,6 +216,8 @@ app:
     rag-top-k: ${AI_RAG_TOP_K:4}
     rag-similarity-threshold: ${AI_RAG_SIMILARITY_THRESHOLD:0.55}
     sync-concurrency: ${AI_SYNC_CONCURRENCY:4}
+    reader-daily-pages: ${AI_READER_DAILY_PAGES:100}
+    reader-auto: ${AI_READER_AUTO:false}
 
   storage:
     minio:
